@@ -1,7 +1,8 @@
 <script setup>
 import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref, computed, nextTick } from 'vue';
-import { Check, X, Pencil, Save, Ban, ArrowLeft } from 'lucide-vue-next';
+import { Check, X, Pencil, Save, Ban, ArrowLeft, Upload, Loader2 } from 'lucide-vue-next';
+import Dialog from "primevue/dialog";
 import { useConfirm } from "primevue/useconfirm";
 import { useToast } from "@/composables/useToast";
 
@@ -10,6 +11,8 @@ const props = defineProps({
     branch: { type: Object, required: true },
     countItems: { type: Array, required: true }, // Changed from Object to Array
     canEditItems: { type: Boolean, required: true },
+    // The count is still 'uploaded' (not submitted) and the user may upload counts.
+    canReupload: { type: Boolean, default: false },
 });
 
 const confirm = useConfirm();
@@ -142,6 +145,43 @@ const branchStatus = computed(() => {
     return props.countItems.length > 0 ? props.countItems[0].status : props.schedule.status;
 });
 
+// Nothing counted at all: the sheet was uploaded before it was filled in. The server
+// refuses to submit it, so say so before the store tries.
+const hasNoQuantities = computed(() => hasPendingItems.value && props.countItems.every(
+    item => !(parseFloat(item.bulk_qty) || 0) && !(parseFloat(item.loose_qty) || 0)
+));
+
+// Re-upload: the new file replaces every line of this count (lines missing from it are removed).
+const showReuploadDialog = ref(false);
+const reuploadForm = useForm({
+    schedule_id: props.schedule.id,
+    branch_id: props.branch.id,
+    replace: 1,
+    file: null,
+});
+
+const openReupload = () => {
+    reuploadForm.reset('file');
+    reuploadForm.clearErrors();
+    showReuploadDialog.value = true;
+};
+
+const submitReupload = () => {
+    if (!reuploadForm.file) return;
+
+    reuploadForm.post(route('month-end-count.upload'), {
+        onSuccess: () => {
+            showReuploadDialog.value = false;
+            reuploadForm.reset('file');
+            toast.add({ severity: 'success', summary: 'Count Replaced', detail: 'The count was replaced with the new file. Please review and submit for approval.', life: 4000 });
+        },
+        onError: (errors) => {
+            const errorMsg = errors.error || errors.file || Object.values(errors)[0] || 'Re-upload failed. Please try again.';
+            toast.add({ severity: 'error', summary: 'Re-upload Failed', detail: errorMsg, life: 6000 });
+        },
+    });
+};
+
 </script>
 
 <template>
@@ -169,10 +209,51 @@ const branchStatus = computed(() => {
             <Button @click="goBack" variant="outline">
                 <ArrowLeft class="h-4 w-4 mr-2" /> Back
             </Button>
-            <Button v-if="hasPendingItems" @click="submitForApproval" variant="success" class="bg-green-600 hover:bg-green-700 text-white">
-                <Check class="h-4 w-4 mr-2" /> Submit for Level 1 Approval
-            </Button>
+            <div class="flex items-center gap-2">
+                <Button v-if="canReupload" @click="openReupload" variant="outline" data-testid="mec-reupload-button">
+                    <Upload class="h-4 w-4 mr-2" /> Re-upload Count
+                </Button>
+                <Button v-if="hasPendingItems" @click="submitForApproval" variant="success" class="bg-green-600 hover:bg-green-700 text-white">
+                    <Check class="h-4 w-4 mr-2" /> Submit for Level 1 Approval
+                </Button>
+            </div>
         </div>
+
+        <div v-if="hasNoQuantities" class="mb-4 p-4 border border-red-300 bg-red-50 rounded-md text-red-800" data-testid="mec-no-quantities">
+            <p class="font-semibold">This count has no quantities.</p>
+            <p class="text-sm mt-1">
+                Every Bulk Qty and Loose Qty is 0, so it cannot be submitted.
+                <template v-if="canReupload">Use Re-upload Count to replace it with the filled-in count sheet.</template>
+            </p>
+        </div>
+
+        <Dialog v-model:visible="showReuploadDialog" modal header="Re-upload Month End Count" :style="{ width: '32rem' }">
+            <div class="space-y-4">
+                <p class="text-sm text-gray-600">
+                    The new file replaces this count for <strong>{{ branch.name }}</strong>
+                    ({{ getMonthName(schedule.month) }} {{ schedule.year }}, MEC Schedule Date {{ schedule.calculated_date }}).
+                    Every line here is overwritten, and lines that are not in the new file are removed.
+                </p>
+                <div>
+                    <label for="reupload_file" class="block text-sm font-medium text-gray-700">Completed Count Sheet</label>
+                    <input
+                        id="reupload_file"
+                        type="file"
+                        accept=".xlsx,.xls"
+                        @input="reuploadForm.file = $event.target.files[0]"
+                        class="mt-1 block w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-gray-100 file:text-gray-700 hover:file:bg-gray-200"
+                    />
+                </div>
+                <div class="flex justify-end gap-2">
+                    <Button type="button" variant="outline" @click="showReuploadDialog = false">Cancel</Button>
+                    <Button type="button" :disabled="!reuploadForm.file || reuploadForm.processing" @click="submitReupload">
+                        <Loader2 v-if="reuploadForm.processing" class="h-4 w-4 mr-2 animate-spin" />
+                        <Upload v-else class="h-4 w-4 mr-2" />
+                        Replace Count
+                    </Button>
+                </div>
+            </div>
+        </Dialog>
 
         <TableContainer>
             <div class="overflow-y-auto max-h-[75vh]">

@@ -20,6 +20,9 @@ class MonthEndCountImport implements ToCollection, WithHeadingRow
     protected $scheduleId;
     protected $errors = [];
 
+    // Whether any line of the sheet has a counted quantity other than 0.
+    protected bool $hasQuantity = false;
+
     public function __construct(int $branchId, int $scheduleId)
     {
         $this->branchId = $branchId;
@@ -94,6 +97,10 @@ class MonthEndCountImport implements ToCollection, WithHeadingRow
 
             $sapMasterfileId = $sapMasterfile->id;
 
+            if ($bulkQty != 0 || $looseQty != 0) {
+                $this->hasQuantity = true;
+            }
+
             // Save to MonthEndCountItem staging table
             MonthEndCountItem::updateOrCreate(
                 [
@@ -126,6 +133,14 @@ class MonthEndCountImport implements ToCollection, WithHeadingRow
 
         if (!empty($this->errors)) {
             throw ValidationException::withMessages(['excel_import' => $this->errors]);
+        }
+
+        // A single 0 is a valid count (nothing on hand), but a sheet where nothing at all was
+        // counted was uploaded before it was filled in. Refusing it rolls the upload back.
+        if (!$this->hasQuantity) {
+            throw ValidationException::withMessages(['excel_import' => [
+                'The count sheet has no quantities: every Bulk Qty and Loose Qty is blank or 0. Enter the quantities you counted, then upload it again.',
+            ]]);
         }
     }
 }

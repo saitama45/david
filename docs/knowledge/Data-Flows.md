@@ -809,6 +809,21 @@ before Level 1 whichever level returned it. `/month-end-count` shows the store t
 (`returnedCounts`, built by `MonthEndCountRejection::toNotice()`, as are both approval pages' banners).
 Both pages use the one dialog, `resources/js/components/month-end-count/RejectCountDialog.vue`.
 
+**The store can replace its own count before submitting it** (added 2026-12-02). A branch uploads one
+count per schedule; a second plain upload is refused. While every row is still `uploaded`, Month End
+Count Review offers **Re-upload Count** (`canReupload`: `upload month end count transaction` + all rows
+`uploaded`), which posts the same upload route with `replace=1`. The upload then deletes the
+`uploaded` (and any `rejected`) rows inside the import transaction, so the new file overwrites the
+count rather than merging with it. Every other upload guard still applies (window or reopen, period
+blockers, Incident Report). Once any row has moved past `uploaded`, `replace` is refused too: only a
+rejection sends a submitted count back.
+
+**A count must have something counted.** `MonthEndCountImport` refuses a sheet where no line has a
+Bulk Qty or Loose Qty other than 0 (blank lines are skipped, so an untouched template is refused
+too); the throw rolls back the transaction, so a refused re-upload leaves the old count in place. A
+single 0 line is a valid count. `submitForApproval()` refuses a count whose rows are all 0, which
+catches counts saved before the rule.
+
 ## Month End Count Incident Report
 
 Added 2026-10-08. A store that still has pendings (the readiness blockers above) **after the MEC

@@ -41,12 +41,12 @@ function mecUploadFixture(): array
  * Uploads the store's filled-in count sheet: lines of [item code, conversion, bulk qty, loose qty, classification?].
  * $classificationHeading writes that column under another heading, as a template downloaded before the rename.
  */
-function uploadMecCount(array $f, array $lines, bool $withCurrentSoh = true, string $classificationHeading = 'Classification')
+function uploadMecCount(array $f, array $lines, bool $withCurrentSoh = true, string $classificationHeading = 'Classification', bool $replace = false)
 {
     $rows = collect($lines)->map(function (array $line) use ($withCurrentSoh) {
         [$code, $conversion, $bulk, $loose] = $line;
         $classification = $line[4] ?? '';
-        SAPMasterfile::create(['ItemCode' => $code, 'ItemDescription' => $code, 'AltQty' => 1, 'BaseQty' => 1, 'AltUOM' => 'Case', 'BaseUOM' => 'Case', 'is_active' => true]);
+        SAPMasterfile::firstOrCreate(['ItemCode' => $code, 'AltUOM' => 'Case'], ['ItemDescription' => $code, 'AltQty' => 1, 'BaseQty' => 1, 'BaseUOM' => 'Case', 'is_active' => true]);
 
         return [
             'Item Code' => $code, 'Item Name' => $code, 'Classification' => $classification, 'Area' => '', 'Category 2' => '',
@@ -75,7 +75,7 @@ function uploadMecCount(array $f, array $lines, bool $withCurrentSoh = true, str
 
     try {
         return app(MonthEndCountController::class)->upload(Request::create(
-            '/month-end-count/upload', 'POST', ['schedule_id' => $f['schedule']->id, 'branch_id' => $f['store']->id], [],
+            '/month-end-count/upload', 'POST', ['schedule_id' => $f['schedule']->id, 'branch_id' => $f['store']->id, ...($replace ? ['replace' => '1'] : [])], [],
             ['file' => new UploadedFile($path, 'count.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true)]
         ));
     } finally {
@@ -151,4 +151,80 @@ it('still reads the Classification of a template downloaded while the column was
 
     expect(session('errors')?->get('error'))->toBeNull()
         ->and(MonthEndCountItem::where('item_code', 'RM-SUGAR')->sole()->category)->toBe('DRY GOODS');
+});
+
+/** The branch's saved count lines: item code => [bulk qty, status]. */
+function mecCountLines(array $f): array
+{
+    return MonthEndCountItem::where('month_end_schedule_id', $f['schedule']->id)->where('branch_id', $f['store']->id)
+        ->orderBy('item_code')->get()
+        ->mapWithKeys(fn ($item) => [$item->item_code => [$item->bulk_qty, $item->status]])->all();
+}
+
+function mecUploadError(): string
+{
+    $error = implode(' ', session('errors')?->get('error') ?? []);
+    session()->forget('errors');
+
+    return $error;
+}
+
+it('refuses a count sheet with nothing counted, whether its quantities are zeros or left blank', function () {
+    $f = mecUploadFixture();
+
+    uploadMecCount($f, [['RM-SUGAR', 1000, 0, 0], ['RM-CUPS', 3, 0, '']]);
+    expect(mecUploadError())->toContain('no quantities')->and(mecCountLines($f))->toBe([]);
+
+    uploadMecCount($f, [['RM-SUGAR', 1000, '', ''], ['RM-CUPS', 3, '', '']]);
+    expect(mecUploadError())->toContain('no quantities')->and(mecCountLines($f))->toBe([]);
+
+    // One counted line is enough; the other lines' zeros are counts of nothing on hand.
+    uploadMecCount($f, [['RM-SUGAR', 1000, 0, 0], ['RM-CUPS', 3, 0, 1]]);
+    expect(mecUploadError())->toBe('')
+        ->and(mecCountLines($f))->toBe(['RM-CUPS' => ['0.0000', 'uploaded'], 'RM-SUGAR' => ['0.0000', 'uploaded']]);
+});
+
+it('replaces a count the store has not submitted when it is re-uploaded, and only then', function () {
+    $f = mecUploadFixture();
+
+    uploadMecCount($f, [['RM-SUGAR', 1000, 2, 0], ['RM-CUPS', 3, 1, 0]]);
+    expect(mecUploadError())->toBe('');
+
+    // A second plain upload is still refused, and points the store to the re-upload.
+    uploadMecCount($f, [['RM-SUGAR', 1000, 9, 0]]);
+    expect(mecUploadError())->toContain('Re-upload Count')
+        ->and(mecCountLines($f))->toBe(['RM-CUPS' => ['1.0000', 'uploaded'], 'RM-SUGAR' => ['2.0000', 'uploaded']]);
+
+    // A re-upload whose file has nothing counted leaves the uploaded count as it was.
+    uploadMecCount($f, [['RM-SUGAR', 1000, 0, 0]], replace: true);
+    expect(mecUploadError())->toContain('no quantities')
+        ->and(mecCountLines($f))->toBe(['RM-CUPS' => ['1.0000', 'uploaded'], 'RM-SUGAR' => ['2.0000', 'uploaded']]);
+
+    // The re-upload overwrites the count: a line missing from the new file is gone.
+    $response = uploadMecCount($f, [['RM-SUGAR', 1000, 5, 0], ['RM-SALT', 1000, 3, 0]], replace: true);
+    expect(mecUploadError())->toBe('')
+        ->and($response->getTargetUrl())->toBe(route('month-end-count.review', ['schedule' => $f['schedule']->id, 'branch' => $f['store']->id]))
+        ->and(mecCountLines($f))->toBe(['RM-SALT' => ['3.0000', 'uploaded'], 'RM-SUGAR' => ['5.0000', 'uploaded']]);
+
+    // Once submitted for Level 1 it can no longer be replaced; only an approver's rejection reopens it.
+    app(MonthEndCountController::class)->submitForApproval(Request::create('/month-end-count/submit', 'POST'), $f['schedule'], $f['store']);
+    expect(mecUploadError())->toBe('');
+
+    uploadMecCount($f, [['RM-SUGAR', 1000, 7, 0]], replace: true);
+    expect(mecUploadError())->toContain('already submitted for approval')
+        ->and(mecCountLines($f))->toBe(['RM-SALT' => ['3.0000', 'pending_level1_approval'], 'RM-SUGAR' => ['5.0000', 'pending_level1_approval']]);
+});
+
+it('does not submit a count already saved with nothing counted', function () {
+    $f = mecUploadFixture();
+
+    uploadMecCount($f, [['RM-SUGAR', 1000, 2, 0]]);
+    MonthEndCountItem::where('item_code', 'RM-SUGAR')->update(['bulk_qty' => 0]);
+    expect(mecUploadError())->toBe('');
+
+    test()->actingAs($f['user']);
+    app(MonthEndCountController::class)->submitForApproval(Request::create('/month-end-count/submit', 'POST'), $f['schedule'], $f['store']);
+
+    expect(mecUploadError())->toContain('no quantities')
+        ->and(mecCountLines($f))->toBe(['RM-SUGAR' => ['0.0000', 'uploaded']]);
 });

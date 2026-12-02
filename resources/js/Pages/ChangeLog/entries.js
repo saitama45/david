@@ -15,6 +15,45 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 2, 2026
+    {
+        date: '2026-12-02',
+        module: 'Month End Count',
+        type: 'new',
+        title: 'Re-upload Count replaces a month end count that has not been submitted yet',
+        summary:
+            'Once a store had uploaded its count for a month, a second upload for the same branch was refused, so a wrong file could only be corrected one line at a time on the review page. Month End Count Review now has a Re-upload Count button that replaces the whole count with a new file, as long as the count has not been sent with Submit for Level 1 Approval.',
+        steps: [
+            'The store opens the uploaded count in Month End Count Review.',
+            'The store clicks Re-upload Count, chooses the completed count sheet and clicks Replace Count.',
+            'The count of that branch for the same month and MEC Schedule Date is replaced by the new file, and the review shows the new lines.',
+            'The store checks the lines and clicks Submit for Level 1 Approval.',
+        ],
+        rules: [
+            'Re-upload Count is offered only while the count is Uploaded. Once it has been submitted for Level 1 approval it can no longer be replaced, and the approver rejects it to send it back for a new upload, as before.',
+            'The new file replaces every line. A line that is in the old count but not in the new file is removed.',
+            'The same checks as the first upload apply: the upload window or a reopen for the branch, no unfinished transactions in the period, a filed Incident Report when one is owed, and at least one counted quantity.',
+            'If the new file is refused, the count already uploaded stays as it was.',
+            'Only users with the upload month end count transaction permission see the button.',
+            'Uploading again from the Month End Count page is still refused for a branch that has already uploaded, and the message points to Re-upload Count.',
+        ],
+        affects: 'Store users who upload the month end count.',
+    },
+    {
+        date: '2026-12-02',
+        module: 'Month End Count',
+        type: 'improved',
+        title: 'A count sheet with nothing counted is refused, and such a count cannot be submitted for Level 1 approval',
+        summary:
+            'A count sheet uploaded before it was filled in, with every Bulk Qty and Loose Qty blank or 0, was accepted and listed as Uploaded with zero quantities. Such a file is now refused with a message, and nothing is saved. A count already saved with nothing counted can no longer be sent with Submit for Level 1 Approval.',
+        rules: [
+            'A count sheet is refused when none of its lines has a Bulk Qty or Loose Qty other than 0. The message reads: The count sheet has no quantities: every Bulk Qty and Loose Qty is blank or 0. Enter the quantities you counted, then upload it again.',
+            'A 0 on some lines is still accepted when at least one line has a quantity, since 0 means none of that item was on hand.',
+            'Submit for Level 1 Approval is refused while every line of the count shows 0 for both Bulk Qty and Loose Qty, and Month End Count Review shows the warning This count has no quantities.',
+            'Such a count is corrected with Re-upload Count, or by entering the quantities on Month End Count Review for users allowed to edit count lines.',
+        ],
+        affects: 'Store users who upload the month end count.',
+    },
     // ---------------------------------------------------------------- November 23, 2026
     {
         date: '2026-11-23',

@@ -492,7 +492,9 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   [Data-Flows.md](docs/knowledge/Data-Flows.md#no-wastage-for-the-day).
 - **A Month End Count can be rejected at Level 1 or Level 2, and both return it to the store** through
   `MonthEndCountRejectionService::returnToStore()` (rows `rejected`, upload reopened, re-upload replaces
-  them and starts again before Level 1). Never give one level its own reject logic.
+  them and starts again before Level 1). Never give one level its own reject logic. Before submitting,
+  the store replaces its own `uploaded` count with Re-upload Count (upload with `replace=1`); a sheet or
+  count with nothing counted (every Bulk / Loose Qty 0) is refused at upload and at submit.
   Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#month-end-count-approval-and-rejection).
 - **A store still pending after the MEC Scheduled Date owes an Incident Report, and the gate outlives
   the pendings.** `MonthEndCountIncidentReportService::problem()` refuses the template and the upload

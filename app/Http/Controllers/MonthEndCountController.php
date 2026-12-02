@@ -572,22 +572,34 @@ class MonthEndCountController extends Controller
         }
         Log::info('MonthEndCountController@upload: Date validation passed.');
 
-        // Check for branch-specific upload validation
-        // Allow upload if this branch hasn't uploaded for this schedule yet
-        $existingUpload = MonthEndCountItem::where('month_end_schedule_id', $schedule->id)
+        // A branch uploads one count per schedule. While the store has not submitted it for
+        // Level 1, a re-upload from its Review page (replace) takes its place; once submitted,
+        // only an approver's rejection sends it back for another upload.
+        $existingStatuses = MonthEndCountItem::where('month_end_schedule_id', $schedule->id)
             ->where('branch_id', $branch->id)
             ->whereNotIn('status', ['rejected'])
-            ->first();
+            ->distinct()
+            ->pluck('status');
+        $replacing = false;
 
-        if ($existingUpload) {
+        if ($existingStatuses->isNotEmpty()) {
             Log::warning('MonthEndCountController@upload: Branch already uploaded for this schedule.', [
                 'schedule_id' => $schedule->id,
                 'branch_id' => $branch->id,
                 'branch_name' => $branch->name,
-                'existing_status' => $existingUpload->status,
+                'existing_statuses' => $existingStatuses->all(),
+                'replace' => $request->boolean('replace'),
             ]);
 
-            return back()->withErrors(['error' => "The branch \"{$branch->name}\" has already uploaded for this schedule. Multiple uploads from the same branch are not allowed."]);
+            if ($existingStatuses->diff(['uploaded'])->isNotEmpty()) {
+                return back()->withErrors(['error' => "The count of \"{$branch->name}\" for this schedule was already submitted for approval, so it can no longer be replaced. Ask the approver to reject it if it has to be uploaded again."]);
+            }
+
+            if (! $request->boolean('replace')) {
+                return back()->withErrors(['error' => "The branch \"{$branch->name}\" has already uploaded for this schedule. To replace it, open the count's review and use Re-upload Count."]);
+            }
+
+            $replacing = true;
         }
 
         // Additional schedule-level validation - only block if schedule is expired (not level2_approved since different branches can upload)
@@ -629,14 +641,15 @@ class MonthEndCountController extends Controller
             Log::info('MonthEndCountController@upload: Starting Excel import.', ['branch_id' => $branch->id, 'schedule_id' => $schedule->id]);
             // The grant is consumed in the same transaction as the import, so a
             // failed import leaves the exception unused.
-            DB::transaction(function () use ($branch, $schedule, $request, $usesException, $exceptionKey) {
-                // A count the approver rejected is replaced by this upload, not
-                // merged into it: items missing from the new file would otherwise
-                // linger beside it as 'rejected'. Who rejected it and why stays in
-                // month_end_count_rejections.
+            DB::transaction(function () use ($branch, $schedule, $request, $usesException, $exceptionKey, $replacing) {
+                // A count the approver rejected, or (re-upload) one the store has not
+                // submitted yet, is replaced by this upload, not merged into it: items
+                // missing from the new file would otherwise linger beside it. Who
+                // rejected a count and why stays in month_end_count_rejections. A file
+                // the import refuses rolls this back, so the old count stays.
                 MonthEndCountItem::where('month_end_schedule_id', $schedule->id)
                     ->where('branch_id', $branch->id)
-                    ->where('status', 'rejected')
+                    ->whereIn('status', $replacing ? ['rejected', 'uploaded'] : ['rejected'])
                     ->delete();
 
                 Excel::import(new MonthEndCountImport($branch->id, $schedule->id), $request->file('file'));
@@ -652,7 +665,9 @@ class MonthEndCountController extends Controller
 
             Log::info('MonthEndCountController@upload: Import transaction completed. Redirecting to review page.');
 
-            return redirect()->route('month-end-count.review', ['schedule' => $schedule->id, 'branch' => $branch->id])->with('success', 'Month end count uploaded successfully. Please review and submit for approval.');
+            return redirect()->route('month-end-count.review', ['schedule' => $schedule->id, 'branch' => $branch->id])->with('success', $replacing
+                ? 'The count was replaced with the new file. Please review and submit for approval.'
+                : 'Month end count uploaded successfully. Please review and submit for approval.');
         } catch (Exception $e) {
             Log::error('MonthEndCountController@upload: Error during upload process.', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
 
@@ -697,6 +712,9 @@ class MonthEndCountController extends Controller
             ],
             'countItems' => $countItems,
             'canEditItems' => Auth::user()->can('edit month end count items'),
+            // Until the store submits it for Level 1, the count can be replaced by a new file.
+            'canReupload' => Auth::user()->can('upload month end count transaction')
+                && $countItems->every(fn ($item) => $item->status === 'uploaded'),
         ]);
     }
 
@@ -716,6 +734,11 @@ class MonthEndCountController extends Controller
 
         if ($itemsToApprove->isEmpty()) {
             return back()->withErrors(['error' => 'No uploaded items found to submit for approval.']);
+        }
+
+        // A count with nothing counted is a sheet uploaded before it was filled in.
+        if ($itemsToApprove->every(fn ($item) => (float) $item->bulk_qty == 0 && (float) $item->loose_qty == 0)) {
+            return back()->withErrors(['error' => 'This count has no quantities: every Bulk Qty and Loose Qty is 0. Re-upload the count sheet with the quantities counted, or enter them here, before submitting it.']);
         }
 
         DB::beginTransaction();
