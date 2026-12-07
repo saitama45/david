@@ -126,11 +126,10 @@ const updateSupplier = (supplier, field, value) => {
                                 <TableCell>
                                     <ToggleSwitch
                                         :model-value="supplier.is_forapproval_massorders"
-                                        :disabled="supplier.always_for_approval && supplier.is_forapproval_massorders"
                                         @update:model-value="(value) => updateSupplier(supplier, 'is_forapproval_massorders', value)"
                                     />
-                                    <p v-if="supplier.always_for_approval" class="mt-1 text-xs text-gray-500">
-                                        Always on: CPO orders are checked and committed in Mass Orders Approval.
+                                    <p v-if="supplier.supplier_code === 'CPO' && !supplier.is_forapproval_massorders" class="mt-1 text-xs text-gray-500">
+                                        Off: CPO orders are placed approved.
                                     </p>
                                 </TableCell>
                                 <TableCell>

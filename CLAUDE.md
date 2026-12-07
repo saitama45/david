@@ -240,8 +240,9 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   without it, and never treat `pending` as "nobody approved yet". Only the last level commits CPO/AO/EO/ALOC.
   Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#approval-flow).
 - **CPO is ordered in CPO Orders, never in Mass Orders** (since 2026-10-17). `CpoOrdersController` takes a typed
-  Cost per line and, optionally, the vendor (`cpo_vendors`, copied onto the order); every CPO order is `pending`
-  and `Supplier::forMassOrderApproval()` always includes CPO. `MassOrdersController` refuses CPO everywhere,
+  Cost per line and, optionally, the vendor (`cpo_vendors`, copied onto the order). Since 2026-12-07 CPO follows its
+  Ordering Template Approval switch like AO / EO / ALOC (it was locked on): on, `pending` for Mass Orders Approval;
+  off, placed `approved` with no CS commit, straight to Inbound Orders. `MassOrdersController` refuses CPO everywhere,
   including moving an order to or from it in edit. **The store completes the order in Inbound Orders** (the office
   places it, the store holds the receipt): Vendor Name + Address, TIN optional (`orders-receiving.update-cpo-vendor`;
   a new name joins `cpo_vendors`), and the invoice / receipt (`attach-invoice`). `deliveryEvidenceProblem()` requires
@@ -256,7 +257,7 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   but a closed one (`massOrderDateBlock()` null), stores with the template on **any** schedule day
   (`MassOrdersController::deliversOn()`), the commissary catalogue (`SupplierItems::catalogueCodesFor()`),
   priced from it, and no CS commit. While its Ordering Template Approval switch is on (since 2026-10-19 it
-  can be turned off; only `Supplier::ALWAYS_FOR_APPROVAL` = CPO is locked on) the order waits `pending` and
+  can be turned off, CPO's since 2026-12-07) the order waits `pending` and
   Mass Orders Approval's last level commits it with its receiving rows; off, it is placed `approved` and goes
   straight to Inbound Orders at its ordered quantity. Add a template there, never another `=== 'CPO'` check.
 - **Receiving needs no commit unless the template's CS Commit Required is on, so the last approval sets the

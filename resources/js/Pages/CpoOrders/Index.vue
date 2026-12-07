@@ -334,6 +334,7 @@ const invoiceLabel = (order) => {
         <FilterTab>
             <FilterTabButton label="All" filter="all" :currentFilter="filterQuery" @click="filterQuery = 'all'" />
             <FilterTabButton label="Pending" filter="pending" :currentFilter="filterQuery" @click="filterQuery = 'pending'" />
+            <FilterTabButton label="Approved" filter="approved" :currentFilter="filterQuery" @click="filterQuery = 'approved'" />
             <FilterTabButton label="Committed" filter="committed" :currentFilter="filterQuery" @click="filterQuery = 'committed'" />
             <FilterTabButton label="Received" filter="received" :currentFilter="filterQuery" @click="filterQuery = 'received'" />
             <FilterTabButton label="Rejected" filter="rejected" :currentFilter="filterQuery" @click="filterQuery = 'rejected'" />

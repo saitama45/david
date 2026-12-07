@@ -244,12 +244,13 @@ it('receives at the last level\'s approved quantity, not the ordered one nor an 
         ->and((float) OrderedItemReceiveDate::where('store_order_item_id', $item->id)->sole()->quantity_received)->toBe(5.0);
 });
 
-it('lets the AO, EO and ALOC approval switch be turned off, but never CPO\'s', function () {
+it('lets the CPO, AO, EO and ALOC approval switch be turned off', function () {
     Auth::setUser(levelApprover(['edit ordering template approval']));
     $controller = app(OrderingTemplateApprovalController::class);
     $switchOff = fn (Supplier $supplier) => $controller->update(Request::create('/', 'POST', ['is_forapproval_massorders' => false]), $supplier);
 
-    foreach (['AO', 'EO', 'ALOC'] as $code) {
+    // CPO was locked on until 2026-12-07.
+    foreach (['CPO', 'AO', 'EO', 'ALOC'] as $code) {
         [$supplier] = levelsOrder($code, 1);
         StoreOrder::where('supplier_id', $supplier->id)->update(['order_status' => OrderStatus::APPROVED->value]);
 
@@ -258,13 +259,6 @@ it('lets the AO, EO and ALOC approval switch be turned off, but never CPO\'s', f
         expect(Supplier::findOrFail($supplier->id)->is_forapproval_massorders)->toBeFalse()
             ->and(Supplier::findOrFail($supplier->id)->needsMassOrderApproval())->toBeFalse();
     }
-
-    [$cpo] = levelsOrder('CPO', 1);
-    StoreOrder::where('supplier_id', $cpo->id)->update(['order_status' => OrderStatus::APPROVED->value]);
-    $switchOff($cpo);
-
-    expect(session('errors')->first('error'))->toContain('CPO orders always go to Mass Orders Approval')
-        ->and(Supplier::findOrFail($cpo->id)->is_forapproval_massorders)->toBeTrue();
 });
 
 it('refuses to switch approval off while the template still has orders waiting for it', function () {

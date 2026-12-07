@@ -23,8 +23,6 @@ class OrderingTemplateApprovalController extends Controller
             ->map(fn (Supplier $supplier) => [
                 ...$supplier->only(['id', 'supplier_code', 'name', 'is_forapproval_massorders']),
                 'mass_order_approval_levels' => MassOrderApprovalLevelService::clamp($supplier->mass_order_approval_levels),
-                // CPO: always approved, so the switch stays on.
-                'always_for_approval' => Supplier::isAlwaysForApproval($supplier->supplier_code),
                 'has_cs_commit' => Supplier::hasCsCommit($supplier->supplier_code),
                 'cs_commit_required' => $supplier->cs_commit_required_from !== null,
                 'cs_commit_required_since' => $supplier->cs_commit_required_from?->format('M j, Y g:i A'),
@@ -63,10 +61,6 @@ class OrderingTemplateApprovalController extends Controller
         }
 
         $switchingOff = $supplier->is_forapproval_massorders && ! $request->boolean('is_forapproval_massorders');
-
-        if ($switchingOff && Supplier::isAlwaysForApproval($supplier->supplier_code)) {
-            return redirect()->back()->withErrors(['error' => "{$supplier->supplier_code} orders always go to Mass Orders Approval, whose approval commits them, so this switch stays on."]);
-        }
 
         // Switched off, the template leaves Mass Orders Approval, and its orders still waiting
         // there would be left pending with nowhere to approve them.

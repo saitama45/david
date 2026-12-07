@@ -179,7 +179,8 @@ const cancel = () => router.get(route("cpo-orders.index"));
     <Layout :heading="`Edit CPO Order #${order.order_number}`">
         <div class="space-y-6">
             <p class="rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                This order is waiting in <strong>Mass Orders Approval</strong> and can be edited until its last approval.
+                <template v-if="order.order_status === 'pending'">This order is waiting in <strong>Mass Orders Approval</strong> and can be edited until its last approval.</template>
+                <template v-else>This order is approved and can be edited until the store starts receiving it in <strong>Inbound Orders</strong>.</template>
                 <template v-if="editDeadline"> The edit cutoff for it is <strong>{{ editDeadline }}</strong>.</template>
             </p>
 

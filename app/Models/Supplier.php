@@ -33,7 +33,7 @@ class Supplier extends Model implements Auditable
         'cs_commit_required_from' => 'datetime',
     ];
 
-    /** The ordering template of CPO Orders: purchases from outside vendors, always approved. */
+    /** The ordering template of CPO Orders: purchases from outside vendors. */
     public const CPO = 'CPO';
 
     /**
@@ -41,16 +41,10 @@ class Supplier extends Model implements Auditable
      * count has not closed (no cutoff, no weekday), every store that has the template on any day
      * of its delivery schedule, and the commissary catalogue (SupplierItems::catalogueCodesFor()).
      * They have no CS commit: approving one in Mass Orders Approval commits it and opens its
-     * receiving. With its approval switched off, an AO / EO / ALOC order is placed approved and
-     * goes straight to Inbound Orders, which receives it at its ordered quantity.
+     * receiving. With its approval switched off (CPO too since 2026-12-07), an order is placed
+     * approved and goes straight to Inbound Orders, which receives it at its ordered quantity.
      */
     public const UNRESTRICTED_TEMPLATES = [self::CPO, 'AO', 'EO', 'ALOC'];
-
-    /**
-     * Templates whose orders wait in Mass Orders Approval whatever their switch says: CPO,
-     * whose typed costs are checked there (CPO Orders places every order pending).
-     */
-    public const ALWAYS_FOR_APPROVAL = [self::CPO];
 
     /** Placed already committed (MassOrderService), so it has no CS commit. */
     public const COMMITTED_WHEN_PLACED = 'DROPS';
@@ -91,23 +85,18 @@ class Supplier extends Model implements Auditable
         return in_array(strtoupper(trim((string) $supplierCode)), self::UNRESTRICTED_TEMPLATES, true);
     }
 
-    public static function isAlwaysForApproval(?string $supplierCode): bool
-    {
-        return in_array(strtoupper(trim((string) $supplierCode)), self::ALWAYS_FOR_APPROVAL, true);
-    }
-
     /**
-     * Templates whose mass orders wait in Mass Orders Approval: those switched on in
-     * Ordering Template Approval, and CPO always.
+     * Templates whose mass orders wait in Mass Orders Approval: those switched on in Ordering
+     * Template Approval. CPO was locked on until 2026-12-07; it now follows its switch too.
      */
     public function scopeForMassOrderApproval(Builder $query): Builder
     {
-        return $query->where(fn ($q) => $q->where('is_forapproval_massorders', true)->orWhereIn('supplier_code', self::ALWAYS_FOR_APPROVAL));
+        return $query->where('is_forapproval_massorders', true);
     }
 
     public function needsMassOrderApproval(): bool
     {
-        return $this->is_forapproval_massorders || self::isAlwaysForApproval($this->supplier_code);
+        return (bool) $this->is_forapproval_massorders;
     }
 
     public function store_orders()

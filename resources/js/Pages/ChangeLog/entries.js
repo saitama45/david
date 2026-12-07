@@ -18,6 +18,29 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 7, 2026
     {
         date: '2026-12-07',
+        module: 'Ordering Template Approval',
+        type: 'improved',
+        title: 'Is For Approval (Mass Orders) can be switched off for CPO, so CPO orders are placed approved',
+        summary:
+            'The CPO switch was always on and could not be changed, so every CPO order waited as Pending in Mass Orders Approval and showed nowhere else until it was approved. CPO now follows its switch like every other template. Switched off, a CPO order is placed Approved and goes straight to Inbound Orders for the store to receive.',
+        steps: [
+            'Approve or reject every CPO order still waiting in Mass Orders Approval.',
+            'Open Ordering Template Approval and switch off Is For Approval (Mass Orders) on the CPO row.',
+            'Place the order in CPO Orders as before. It is created as Approved.',
+            'The store receives it in Inbound Orders, where it is listed under Committed with the ordered quantity.',
+        ],
+        rules: [
+            'The switch is set per entity, so TC can place CPO orders approved while Nonos still approves them.',
+            'The switch cannot be turned off while a CPO order is still Pending in Mass Orders Approval.',
+            'A CPO order still needs no CS commit. CS Commit Required stays not applicable to CPO.',
+            'With the switch on, nothing changes: the order waits in Mass Orders Approval, and the last approval commits it.',
+            'The store still completes the vendor details and uploads the invoice or receipt in Inbound Orders before receiving.',
+            'An approved CPO order can be edited in CPO Orders until the store starts receiving it. CPO Orders has a new Approved tab.',
+        ],
+        affects: 'Administrators who set up ordering templates, office users who place CPO orders, and stores that receive them.',
+    },
+    {
+        date: '2026-12-07',
         module: 'CPO Orders',
         type: 'improved',
         title: 'Download Order Template lists the items of an entity other than Nonos, such as TC',

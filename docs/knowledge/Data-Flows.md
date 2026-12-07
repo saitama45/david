@@ -148,8 +148,9 @@ puts them back. A CPO order is committed by its approval, so it cannot be approv
   `decisionProblem()` refuses. Earlier levels leave the committed quantity alone.
 
 **Which templates wait for approval** (2026-10-19). `is_forapproval_massorders` decides it for every
-template except `Supplier::ALWAYS_FOR_APPROVAL` (CPO), locked on. AO / EO / ALOC were locked on too
-until 2026-10-19; switched off now, their orders are placed `approved` and go straight to Inbound
+template. CPO was locked on (`Supplier::ALWAYS_FOR_APPROVAL`, removed 2026-12-07: TC wanted its CPO orders
+placed approved). AO / EO / ALOC were locked on too until 2026-10-19; switched off now, their orders (and
+CPO Orders', `CpoOrderService::processUpload()`) are placed `approved` and go straight to Inbound
 Orders at the ordered quantity (they still have no CS commit: `pendingCommitKeys()` and the bell's
 `csMassCommitsCount` skip `UNRESTRICTED_TEMPLATES`). Switching any template off is refused while it
 has `pending` mass orders, because `forMassOrderApproval()` would drop them from the approval list and

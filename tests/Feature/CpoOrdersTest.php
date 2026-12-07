@@ -28,7 +28,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 function cpoFixture(): array
 {
     $user = User::factory()->create();
-    $cpo = Supplier::create(['supplier_code' => 'CPO', 'name' => 'CPO', 'is_active' => true, 'is_forapproval_massorders' => false]);
+    $cpo = Supplier::create(['supplier_code' => 'CPO', 'name' => 'CPO', 'is_active' => true, 'is_forapproval_massorders' => true]);
     Supplier::create(['supplier_code' => 'GSI-B', 'name' => 'GSI Bakery', 'is_active' => true]);
 
     SupplierItems::create([
@@ -233,21 +233,38 @@ it('no longer takes CPO through Mass Orders', function () {
         ->and(StoreOrder::count())->toBe(0);
 });
 
-it('lists CPO orders in Mass Orders Approval even when the CPO approval switch is off', function () {
-    [$user, $storeA, , $vendor, $cpo] = cpoFixture();
+it('follows the CPO approval switch: on, orders wait in Mass Orders Approval; off, they are placed approved for Inbound Orders', function () {
+    [$user, , , $vendor, $cpo] = cpoFixture();
     $this->actingAs($user);
+    $place = fn () => uploadCpoOrder(
+        ['order_date' => '2026-10-19', 'cpo_vendor_id' => $vendor->id],
+        ['mass_order_file' => cpoOrderFile([['CPO', '', '', 'BREAD-01', 'Pandesal', '', 'PCK', 12.5, 3, 0]])]
+    );
+    $awaitingApproval = fn () => collect(app(MassOrdersApprovalController::class)->index(Request::create('/mass-orders-approval'))
+        ->toResponse(Request::create('/mass-orders-approval'))->getOriginalContent()->getData()['page']['props']['orders']['data'])
+        ->pluck('id')->map(fn ($id) => (int) $id)->all();
 
-    $order = StoreOrder::create([
-        'encoder_id' => $user->id, 'supplier_id' => $cpo->id, 'store_branch_id' => $storeA->id,
-        'order_number' => 'CPO-A-00001', 'order_date' => '2026-10-19', 'order_status' => OrderStatus::PENDING->value,
-        'variant' => 'mass regular', 'cpo_vendor_id' => $vendor->id, 'cpo_vendor_name' => $vendor->name,
-    ]);
+    $place();
+    $pending = StoreOrder::latest('id')->firstOrFail();
 
-    $props = app(MassOrdersApprovalController::class)->index(Request::create('/mass-orders-approval'))
-        ->toResponse(Request::create('/mass-orders-approval'))->getOriginalContent()->getData()['page']['props'];
+    expect($pending->order_status)->toBe(OrderStatus::PENDING->value)
+        ->and(session('message'))->toContain('waiting in Mass Orders Approval')
+        ->and($awaitingApproval())->toBe([$pending->id]);
 
-    expect(collect($props['orders']['data'])->pluck('id')->map(fn ($id) => (int) $id)->all())->toBe([$order->id])
-        ->and($props['counts']['pending'])->toBe(1);
+    // Switched off once nothing waits for approval (the switch refuses while an order does).
+    $pending->update(['order_status' => OrderStatus::REJECTED->value]);
+    $cpo->update(['is_forapproval_massorders' => false]);
+
+    $place();
+    $approved = StoreOrder::latest('id')->firstOrFail();
+
+    // Approved at its ordered quantity, which Inbound Orders receives; no CS commit, no approval.
+    expect($approved->order_status)->toBe(OrderStatus::APPROVED->value)
+        ->and(session('message'))->toContain('approved and go straight to Inbound Orders')
+        ->and((float) $approved->store_order_items()->firstOrFail()->quantity_commited)->toBe(3.0)
+        ->and($approved->waitsForCsCommit())->toBeFalse()
+        ->and(Supplier::hasCsCommit('CPO'))->toBeFalse()
+        ->and($awaitingApproval())->toBe([]);
 });
 
 it('lets a user without the CPO template assigned see CPO Orders but not place an order or add a vendor', function () {

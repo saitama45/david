@@ -60,10 +60,19 @@ class CpoOrderService
                         ->orWhereIn('status', ['approved', 'received']))))]);
     }
 
+    /** Where a newly placed CPO order goes next, by the template's approval switch. */
+    private function nextStep(Supplier $supplier): string
+    {
+        return $supplier->needsMassOrderApproval()
+            ? 'They are now waiting in Mass Orders Approval.'
+            : 'They are approved and go straight to Inbound Orders.';
+    }
+
     /**
      * Why a CPO order can no longer be edited, or null while it can. Mass Orders' rules: only
      * while it is pending or approved (a CPO order is committed by its last approval, so until
-     * then), never once receiving has started, and not after the template's edit cutoff.
+     * then; one placed approved stays editable until receiving starts), never once receiving has
+     * started, and not after the template's edit cutoff.
      */
     public function editProblem(StoreOrder $order): ?string
     {
@@ -445,7 +454,9 @@ class CpoOrderService
                     'store_branch_id' => $store->id,
                     'order_number' => $this->storeOrders->getOrderNumber($store->id),
                     'order_date' => $orderDate,
-                    'order_status' => OrderStatus::PENDING->value,
+                    // Ordering Template Approval decides, as for every template: on, the order
+                    // waits in Mass Orders Approval; off, it is placed approved (2026-12-07).
+                    'order_status' => $supplier->needsMassOrderApproval() ? OrderStatus::PENDING->value : OrderStatus::APPROVED->value,
                     'order_request_status' => OrderRequestStatus::PENDING->value,
                     'variant' => 'mass regular',
                     'cpo_vendor_id' => $vendor?->id,
@@ -471,7 +482,7 @@ class CpoOrderService
         });
 
         $message = $created
-            ? "Successfully created {$created} CPO order(s). They are now waiting in Mass Orders Approval. The store completes the vendor details and uploads the invoice / receipt in Inbound Orders when it receives the order."
+            ? "Successfully created {$created} CPO order(s). ".$this->nextStep($supplier).' The store completes the vendor details and uploads the invoice / receipt in Inbound Orders when it receives the order.'
             : 'No CPO order was created.';
 
         if ($skipped) {
