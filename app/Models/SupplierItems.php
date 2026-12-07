@@ -51,9 +51,9 @@ class SupplierItems extends Model implements Auditable
     protected $appends = ['sap_master_file'];
 
     /**
-     * The commissary catalogues an unrestricted template (Supplier::UNRESTRICTED_TEMPLATES: CPO,
-     * AO, EO, ALOC) offers. Those templates carry no items of their own, or only a few; they
-     * offer the union of these catalogues and their own.
+     * Nono's commissary catalogues, which an unrestricted template (Supplier::UNRESTRICTED_TEMPLATES:
+     * CPO, AO, EO, ALOC) offers there. Those templates carry no items of their own, or only a few;
+     * they offer the union of these catalogues and their own.
      */
     public const COMMISSARY_CATALOGUE_CODES = ['GSI-B', 'GSI-P', 'PUL-O', 'DROPS'];
 
@@ -61,8 +61,28 @@ class SupplierItems extends Model implements Auditable
     public static function catalogueCodesFor(string $supplierCode): array
     {
         return Supplier::isUnrestrictedTemplate($supplierCode)
-            ? [...self::COMMISSARY_CATALOGUE_CODES, $supplierCode]
+            ? array_values(array_unique([...self::commissaryCodes(), $supplierCode]))
             : [$supplierCode];
+    }
+
+    /**
+     * The catalogues of the active entity that an unrestricted template offers. Nono's keeps its
+     * commissary codes above. An entity that has none of them (TC orders from TGI, GSI, DTSP) has
+     * no such list, so it offers every active ordering template of its own; a CPO there listed
+     * nothing (2026-12-07).
+     */
+    public static function commissaryCodes(): array
+    {
+        if (Supplier::whereIn('supplier_code', self::COMMISSARY_CATALOGUE_CODES)->exists()) {
+            return self::COMMISSARY_CATALOGUE_CODES;
+        }
+
+        return Supplier::where('is_active', true)
+            ->whereNotIn('supplier_code', Supplier::UNRESTRICTED_TEMPLATES)
+            ->orderBy('supplier_code')
+            ->pluck('supplier_code')
+            ->map(fn ($code) => (string) $code)
+            ->all();
     }
 
     /**

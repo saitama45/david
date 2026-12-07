@@ -18,6 +18,27 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 7, 2026
     {
         date: '2026-12-07',
+        module: 'CPO Orders',
+        type: 'improved',
+        title: 'Download Order Template lists the items of an entity other than Nonos, such as TC',
+        summary:
+            'In Create New CPO Order, Download Order Template filled its item list from the Nonos commissary suppliers only (GSI OT-BAKERY, GSI OT-PR, PUL OT-DG and DROPSHIPPING). TC has none of them, so its template came out with the headings and the store columns but no items. An entity without those suppliers now gets the items of its own suppliers.',
+        steps: [
+            'Open CPO Orders and click Create New CPO Order.',
+            'Choose the date, then click Download Order Template.',
+            'The template lists the items, one row each, with a column per store.',
+        ],
+        rules: [
+            'In Nonos nothing changes: the template lists the items of GSI OT-BAKERY, GSI OT-PR, PUL OT-DG and DROPSHIPPING, plus any item added under CPO in Supplier Items.',
+            'In an entity without those suppliers, such as TC, the template lists the active items of every active supplier of that entity, plus any item added under CPO in Supplier Items.',
+            'An inactive supplier and an inactive item are not listed.',
+            'Each item is listed once, even when two suppliers carry it.',
+            'The same item list is used when searching items to edit a CPO order, and for the Additional Order, Emergency Order and Allocation templates of that entity.',
+        ],
+        affects: 'Office users of TC, and of any other entity besides Nonos, who place CPO orders.',
+    },
+    {
+        date: '2026-12-07',
         module: 'Suppliers',
         type: 'improved',
         title: 'Changing a Supplier Code in Edit Supplier Details keeps its users, store delivery days, items and cutoff',

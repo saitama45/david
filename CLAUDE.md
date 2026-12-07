@@ -215,7 +215,9 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   `create cpo orders`, as Mass Orders did; the role grant was data-migrated from CPO users' roles.
   **Each entity has its own CPO** (since 2026-12-07 a supplier code is unique per entity, and
   `user_suppliers` carries `entity_id`): "not assigned" in TC means TC has no CPO supplier or the user
-  lacks TC's. A form's `belongsToMany` sync must stay inside the active entity, or saving a user in TC
+  lacks TC's. Its items (and AO / EO / ALOC's) come from `SupplierItems::commissaryCodes()`: Nono's four
+  commissary codes, or, in an entity with none of them (TC), every active template of its own (an empty CPO
+  template download meant this). A form's `belongsToMany` sync must stay inside the active entity, or saving a user in TC
   drops their Nono's stores and templates. Detail: [Database.md](docs/knowledge/Database.md#pivots-of-scoped-models).
 - **The "Business rules and next actions" panel (`WorkflowGuidance.vue`) can be switched off globally** in
   Sidebar Management (`settings` key `workflow_guidance.panel_visible`, default on). Off, the shared

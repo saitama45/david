@@ -495,3 +495,41 @@ it('shows the edit button only where the edit would be taken, and searches CPO i
     $user->suppliers()->detach('CPO');
     expect($editable())->toEqualCanonicalizing([$committed->order_number => false, $pending->order_number => false]);
 });
+
+it('lists an entity\'s own ordering templates on its CPO template when it has none of Nono\'s commissary templates', function () {
+    $context = app(\App\Support\EntityContext::class);
+    $nonos = \App\Models\Entity::create(['name' => 'Nonos QA', 'code' => 'NQA'.uniqid(), 'is_active' => true]);
+    $tc = \App\Models\Entity::create(['name' => 'TC QA', 'code' => 'TQA'.uniqid(), 'is_active' => true]);
+
+    $item = fn (string $code, string $supplier, bool $active = true) => SupplierItems::create([
+        'ItemCode' => $code, 'item_name' => $code, 'SupplierCode' => $supplier, 'uom' => 'PCS',
+        'category' => '', 'brand' => '', 'classification' => '', 'packaging_config' => '', 'config' => 0,
+        'cost' => 1, 'is_active' => $active,
+    ]);
+
+    $context->runAs($nonos->id, function () use ($item) {
+        foreach (['CPO', 'GSI-B', 'OTHER'] as $code) {
+            Supplier::create(['supplier_code' => $code, 'name' => $code, 'is_active' => true]);
+        }
+        $item('BREAD', 'GSI-B');
+        $item('NOT-COMMISSARY', 'OTHER');
+    });
+
+    $context->runAs($tc->id, function () use ($item) {
+        Supplier::create(['supplier_code' => 'CPO', 'name' => 'CPO', 'is_active' => true]);
+        Supplier::create(['supplier_code' => 'TGI', 'name' => 'TGI', 'is_active' => true]);
+        Supplier::create(['supplier_code' => 'DTSP', 'name' => 'DTS Pastries', 'is_active' => true]);
+        Supplier::create(['supplier_code' => 'OLD', 'name' => 'Old supplier', 'is_active' => false]);
+        $item('MATCHA', 'TGI');
+        $item('CROISSANT', 'DTSP');
+        $item('RETIRED', 'TGI', false);
+        $item('FROM-OLD', 'OLD');
+    });
+
+    $catalogue = fn ($entity) => $context->runAs($entity->id, fn () => app(\App\Http\Services\CpoOrderService::class)
+        ->catalogue()->pluck('ItemCode')->sort()->values()->all());
+
+    // Nonos is unchanged: its commissary templates only. TC: its active templates' active items.
+    expect($catalogue($nonos))->toBe(['BREAD'])
+        ->and($catalogue($tc))->toBe(['CROISSANT', 'MATCHA']);
+});
