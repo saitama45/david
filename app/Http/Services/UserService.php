@@ -2,6 +2,7 @@
 
 namespace App\Http\Services;
 
+use App\Models\StoreBranch;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -10,6 +11,20 @@ use Exception;
 
 class UserService
 {
+    /**
+     * Assign the stores ticked on the Users form, which lists the active entity's stores only.
+     * A plain sync() reads the pivot without the entity filter, so saving a user in TC removed
+     * their Nono's stores; this changes the active entity's stores and keeps the rest.
+     */
+    protected function syncEntityBranches(User $user, array $branchIds): void
+    {
+        $chosen = StoreBranch::whereIn('id', $branchIds ?: [0])->pluck('id')->map(fn ($id) => (int) $id);
+        $current = $user->store_branches()->pluck('store_branches.id')->map(fn ($id) => (int) $id);
+
+        $user->store_branches()->detach($current->diff($chosen)->values()->all());
+        $user->store_branches()->syncWithoutDetaching($chosen->all());
+    }
+
     /**
      * Sanitize branch IDs coming from frontend: keep only numeric values and cast to int.
      */
@@ -88,7 +103,7 @@ class UserService
 
             // Assigned branches: ensure numeric IDs only
             $branchIds = $this->sanitizeBranchIds($data['assignedBranches'] ?? []);
-            $user->store_branches()->sync($branchIds);
+            $this->syncEntityBranches($user, $branchIds);
 
             // Assigned suppliers: remove marker values like 'all', keep codes or ids
             $supplierVals = $this->sanitizeSupplierValues($data['assignedSuppliers'] ?? []);
@@ -128,7 +143,7 @@ class UserService
 
             // Branches
             $branchIds = $this->sanitizeBranchIds($data['assignedBranches'] ?? []);
-            $user->store_branches()->sync($branchIds);
+            $this->syncEntityBranches($user, $branchIds);
 
             // Suppliers
             $supplierVals = $this->sanitizeSupplierValues($data['assignedSuppliers'] ?? []);

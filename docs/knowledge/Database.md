@@ -47,6 +47,22 @@ Two consequences:
    scoped models return every entity's rows unless the job sets `EntityContext` itself.
 2. **A new `entity_id` column is not scoped** until the trait is added to the model.
 
+### Pivots of scoped models
+
+`sync()` / `detach()` on a `belongsToMany` read the pivot table **without** the related model's
+scope, so a plain sync from an entity-filtered form removes the rows of every other entity. Since
+2026-12-07:
+
+- **`suppliers` is unique on `(entity_id, supplier_code)`** (was `supplier_code` alone), so TC can
+  have its own CPO. Name uniqueness is per entity in `SupplierController` validation only.
+- **`user_suppliers` carries `entity_id`** (backfilled), unique on `(user_id, entity_id,
+  supplier_code)`, FK `(entity_id, supplier_code)` → `suppliers` on delete cascade. `User::suppliers()`
+  adds `withPivotValue('entity_id', <active entity>)`, so reads, sync and detach touch the active
+  entity's assignments only; without an entity the `UserSupplier` pivot stamps the code's supplier
+  entity (oldest first).
+- **`user_assigned_store_branches` has no `entity_id`**: `UserService::syncEntityBranches()` detaches
+  only the active entity's branches. Never call `store_branches()->sync()` from a form.
+
 ## Hand-keyed tables
 
 Almost every table is populated by app activity or imports. The exception is

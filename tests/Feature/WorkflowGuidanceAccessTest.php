@@ -74,6 +74,7 @@ class WorkflowGuidanceAccessTest extends TestCase
         }
         Schema::create('user_suppliers', function (Blueprint $t) {
             $t->integer('user_id');
+            $t->integer('entity_id')->nullable();
             $t->string('supplier_code');
             $t->timestamps();
         });

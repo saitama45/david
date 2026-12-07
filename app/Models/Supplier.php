@@ -120,16 +120,21 @@ class Supplier extends Model implements Auditable
         return $this->hasMany(DTSDeliverySchedule::class, 'variant', 'supplier_code');
     }
 
+    /** Users the template is assigned to; the code may exist in other entities too. */
     public function users()
     {
-        return $this->belongsToMany(
+        $relation = $this->belongsToMany(
             User::class,
             'user_suppliers',
             'supplier_code',
             'user_id',
             'supplier_code',
             'id'
-        );
+        )->using(UserSupplier::class);
+
+        $entityId = $this->entity_id ?? app(\App\Support\EntityContext::class)->id();
+
+        return $entityId === null ? $relation : $relation->withPivotValue('entity_id', (int) $entityId);
     }
 
     /**

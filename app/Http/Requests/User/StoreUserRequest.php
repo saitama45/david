@@ -2,8 +2,10 @@
 
 namespace App\Http\Requests\User;
 
+use App\Support\EntityContext;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class StoreUserRequest extends FormRequest
 {
@@ -34,7 +36,7 @@ class StoreUserRequest extends FormRequest
             'remarks' => ['nullable'],
             'assignedBranches' => ['required', 'array'],
             'assignedSuppliers' => ['nullable', 'array'],
-            'assignedSuppliers.*' => ['exists:suppliers,supplier_code'], // Validate each ID exists in the suppliers table
+            'assignedSuppliers.*' => [Rule::exists('suppliers', 'supplier_code')->where('entity_id', app(EntityContext::class)->id())], // a template of the active entity
         ];
     }
 }

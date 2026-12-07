@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Exports\SuppliersExport;
 use App\Models\Supplier;
+use App\Support\EntityContext;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -60,11 +62,11 @@ class SupplierController extends Controller
     public function update(Request $request, $id)
     {
         $validated = $request->validate([
-            'name' => ['required', 'unique:suppliers,name,' . $id],
-            'supplier_code' => ['required', 'unique:suppliers,supplier_code,' . $id],
+            'name' => ['required', $this->uniqueInEntity('name', $id)],
+            'supplier_code' => ['required', $this->uniqueInEntity('supplier_code', $id)],
             'remarks' => ['nullable'],
             'is_active' => ['required', 'boolean'] // Added validation for is_active
-        ]);
+        ], $this->uniqueMessages());
         $supplier = Supplier::findOrFail($id);
         $supplier->update($validated);
         return redirect()->route('suppliers.index');
@@ -78,14 +80,31 @@ class SupplierController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'name' => ['required', 'unique:suppliers,name'],
-            'supplier_code' => ['required', 'unique:suppliers,supplier_code'],
+            'name' => ['required', $this->uniqueInEntity('name')],
+            'supplier_code' => ['required', $this->uniqueInEntity('supplier_code')],
             'remarks' => ['nullable']
-        ]);
+        ], $this->uniqueMessages());
 
         Supplier::create($validated);
         return redirect()->route('suppliers.index');
     }
+
+    /** A name or code is used once per entity: TC may have its own CPO beside Nono's. */
+    private function uniqueInEntity(string $column, $ignoreId = null)
+    {
+        return Rule::unique('suppliers', $column)
+            ->where('entity_id', app(EntityContext::class)->id())
+            ->ignore($ignoreId);
+    }
+
+    private function uniqueMessages(): array
+    {
+        return [
+            'name.unique' => 'Another supplier in this entity already has this name.',
+            'supplier_code.unique' => 'Another supplier in this entity already has this supplier code.',
+        ];
+    }
+
     public function show(Supplier $supplier)
     {
         // This method receives a Supplier model instance via route model binding

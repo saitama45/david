@@ -213,6 +213,10 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   from that `ROUTE_MAP` gets none. No delete: switched off or `ends_on`.
 - **Placing a CPO order needs the CPO template assigned to the user** (`user_suppliers`), on top of
   `create cpo orders`, as Mass Orders did; the role grant was data-migrated from CPO users' roles.
+  **Each entity has its own CPO** (since 2026-12-07 a supplier code is unique per entity, and
+  `user_suppliers` carries `entity_id`): "not assigned" in TC means TC has no CPO supplier or the user
+  lacks TC's. A form's `belongsToMany` sync must stay inside the active entity, or saving a user in TC
+  drops their Nono's stores and templates. Detail: [Database.md](docs/knowledge/Database.md#pivots-of-scoped-models).
 - **The "Business rules and next actions" panel (`WorkflowGuidance.vue`) can be switched off globally** in
   Sidebar Management (`settings` key `workflow_guidance.panel_visible`, default on). Off, the shared
   `workflowGuidance` prop is null on every page, so a missing panel is that setting, not a bug.

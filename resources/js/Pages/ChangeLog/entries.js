@@ -15,6 +15,40 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 7, 2026
+    {
+        date: '2026-12-07',
+        module: 'Suppliers',
+        type: 'improved',
+        title: 'Create New Supplier accepts a Supplier Code or Name already used in another entity, such as CPO for TC',
+        summary:
+            'A supplier code and name could be used only once in the whole system, so an entity other than Nonos could not create its own CPO. Create New Supplier answered that the name and the supplier code had already been taken, and CPO Orders kept saying that the CPO ordering template was not assigned, because the entity had no CPO to assign. A code and a name now only have to be unique inside the entity you are working in.',
+        steps: [
+            'Switch to the entity that needs the template, for example TC.',
+            'Open Suppliers, click Create, enter the Name and Supplier Code (CPO for CPO Orders) and click Create.',
+            'Open Users, edit each person who places CPO orders and tick the new supplier under Assign Suppliers.',
+            'Set up the stores that order it and its items, as for any ordering template of that entity.',
+        ],
+        rules: [
+            'Two suppliers of the same entity still cannot share a Supplier Code or a Name. The message reads that another supplier in this entity already has it.',
+            'A supplier of one entity is separate from a supplier with the same code in another entity: its users, stores, items and approval settings are set up in its own entity.',
+            'Assigning a supplier to a user in one entity does not give the user the supplier of the same code in another entity.',
+        ],
+        affects: 'Administrators who set up suppliers and users, and office users who place CPO orders in an entity other than Nonos.',
+    },
+    {
+        date: '2026-12-07',
+        module: 'Users',
+        type: 'improved',
+        title: 'Saving a user keeps the branches and suppliers assigned in other entities',
+        summary:
+            'Users lists only the branches and suppliers of the entity you are working in. Saving a user there removed every branch and supplier the user had in the other entities, so a person who works in Nonos and TC lost their Nonos stores and ordering templates after being edited in TC. Saving now changes the current entity\'s Assign Branches and Assign Suppliers only.',
+        rules: [
+            'Ticking or unticking a branch or a supplier changes that entity\'s assignment only.',
+            'To change a user\'s branches or suppliers in another entity, switch to that entity and edit the user there.',
+        ],
+        affects: 'Administrators who edit users who work in more than one entity.',
+    },
     // ---------------------------------------------------------------- December 2, 2026
     {
         date: '2026-12-02',

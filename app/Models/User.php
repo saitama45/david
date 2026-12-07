@@ -124,17 +124,25 @@ class User extends Authenticatable implements Auditable
         return $this->belongsTo(Entity::class, 'last_entity_id');
     }
 
-    // New relationship for suppliers
+    /**
+     * The ordering templates assigned to the user in the active entity. A code can exist in
+     * several entities, so the assignment carries its entity: reads see this entity's only, and
+     * sync / detach on the Users page never touch another entity's templates.
+     */
     public function suppliers()
     {
-        return $this->belongsToMany(
+        $relation = $this->belongsToMany(
             Supplier::class,
-            'user_suppliers', // This is the pivot table name
+            'user_suppliers',
             'user_id',
             'supplier_code',
-            'id',             // Local key on User model (default)
-            'supplier_code'   // Related key on Supplier model (was 'id')
-        )->withTimestamps();
+            'id',
+            'supplier_code'
+        )->using(UserSupplier::class)->withTimestamps();
+
+        $entityId = app(\App\Support\EntityContext::class)->id();
+
+        return $entityId === null ? $relation : $relation->withPivotValue('entity_id', $entityId);
     }
 
     public function user_roles()
