@@ -20,6 +20,27 @@ export const changeLog = [
         date: '2026-12-07',
         module: 'Suppliers',
         type: 'improved',
+        title: 'Changing a Supplier Code in Edit Supplier Details keeps its users, store delivery days, items and cutoff',
+        summary:
+            'Changing the Supplier Code of a supplier that was already assigned to users ended in an Internal Server Error when Update was clicked, and nothing was saved. The change is now saved, and everything set up under the old code in that entity moves to the new code with it.',
+        steps: [
+            'Open Suppliers and edit the supplier.',
+            'Change the Supplier Code, for example from a temporary code to CPO, and click Update.',
+        ],
+        rules: [
+            'The users who had the supplier under Assign Suppliers keep it under the new code.',
+            'The stores whose delivery schedule had the old code keep their delivery days under the new code.',
+            'The Supplier Items listed under the old code move to the new code.',
+            'The ordering cutoff set for the old code moves to the new code.',
+            'Only the entity you are working in changes. A supplier with the old code in another entity, and its setup, stay as they are.',
+            'Orders already placed keep their supplier, whatever its code.',
+        ],
+        affects: 'Administrators who maintain suppliers.',
+    },
+    {
+        date: '2026-12-07',
+        module: 'Suppliers',
+        type: 'improved',
         title: 'Create New Supplier accepts a Supplier Code or Name already used in another entity, such as CPO for TC',
         summary:
             'A supplier code and name could be used only once in the whole system, so an entity other than Nonos could not create its own CPO. Create New Supplier answered that the name and the supplier code had already been taken, and CPO Orders kept saying that the CPO ordering template was not assigned, because the entity had no CPO to assign. A code and a name now only have to be unique inside the entity you are working in.',

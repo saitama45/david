@@ -6,6 +6,7 @@ use App\Exports\SuppliersExport;
 use App\Models\Supplier;
 use App\Support\EntityContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
@@ -68,8 +69,44 @@ class SupplierController extends Controller
             'is_active' => ['required', 'boolean'] // Added validation for is_active
         ], $this->uniqueMessages());
         $supplier = Supplier::findOrFail($id);
-        $supplier->update($validated);
+
+        DB::transaction(function () use ($supplier, $validated) {
+            $oldCode = $supplier->supplier_code;
+            // Users assigned to it follow through the assignment's key (on update cascade).
+            $supplier->update($validated);
+
+            if ($supplier->supplier_code !== $oldCode) {
+                $this->carryCodeChange($supplier, $oldCode);
+            }
+        });
+
         return redirect()->route('suppliers.index');
+    }
+
+    /**
+     * The template's setup in its own entity is filed under its code: the stores' delivery days,
+     * its Supplier Items and its ordering cutoff. They move to the new code with it, so a renamed
+     * template keeps its stores and items. Another entity's template of the old code is untouched.
+     */
+    private function carryCodeChange(Supplier $supplier, string $oldCode): void
+    {
+        $entityId = $supplier->entity_id;
+        $newCode = $supplier->supplier_code;
+
+        DB::table('d_t_s_delivery_schedules')
+            ->where('variant', $oldCode)
+            ->whereIn('store_branch_id', DB::table('store_branches')->where('entity_id', $entityId)->select('id'))
+            ->update(['variant' => $newCode, 'updated_at' => now()]);
+
+        DB::table('supplier_items')
+            ->where('entity_id', $entityId)
+            ->where('SupplierCode', $oldCode)
+            ->update(['SupplierCode' => $newCode, 'updated_at' => now()]);
+
+        DB::table('orders_cutoff')
+            ->where('entity_id', $entityId)
+            ->where('ordering_template', $oldCode)
+            ->update(['ordering_template' => $newCode, 'updated_at' => now()]);
     }
 
     public function create()
