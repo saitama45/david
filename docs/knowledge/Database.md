@@ -56,10 +56,15 @@ scope, so a plain sync from an entity-filtered form removes the rows of every ot
 - **`suppliers` is unique on `(entity_id, supplier_code)`** (was `supplier_code` alone), so TC can
   have its own CPO. Name uniqueness is per entity in `SupplierController` validation only.
 - **`user_suppliers` carries `entity_id`** (backfilled), unique on `(user_id, entity_id,
-  supplier_code)`, FK `(entity_id, supplier_code)` → `suppliers` on delete cascade. `User::suppliers()`
+  supplier_code)`, FK `(entity_id, supplier_code)` → `suppliers` on delete **and update** cascade
+  (renaming an assigned code was a 500 until the second 2026-12-07 migration). `User::suppliers()`
   adds `withPivotValue('entity_id', <active entity>)`, so reads, sync and detach touch the active
   entity's assignments only; without an entity the `UserSupplier` pivot stamps the code's supplier
   entity (oldest first).
+- **A supplier code change moves the entity's setup with it** (`SupplierController::carryCodeChange()`):
+  `d_t_s_delivery_schedules.variant` (its stores), `supplier_items.SupplierCode` and
+  `orders_cutoff.ordering_template`. History (`adoption_rate_tracking_remarks`) keeps the old code;
+  orders point at the supplier by id.
 - **`user_assigned_store_branches` has no `entity_id`**: `UserService::syncEntityBranches()` detaches
   only the active entity's branches. Never call `store_branches()->sync()` from a form.
 
