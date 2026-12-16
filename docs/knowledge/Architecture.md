@@ -116,6 +116,14 @@ and cached **together, and separately from the ticket figures**: fetching them t
 the cost of the page's most expensive query, and sharing a cache entry with the tickets made every
 encoded week invalidate the (very slow) trend so the save appeared to hang.
 
+Production PHP stops a request at 128MB (a local CLI usually allows 1024MB, so test with
+`php -d memory_limit=128M`). `getIndicatorDatasets()` therefore keeps only `INDICATOR_ROW_FIELDS` of
+each row (store, date, Yes/No statuses) and builds the commit dataset without reading the order
+lines, because `commitStatus()` depends on the template alone. Anything new that the Overall, Adoption
+Rate or Success Rate tab reads from a row must be added to that list, and a commit status that depends
+on commit dates again needs the lines back. The report's Excel export raises its own limit, as the
+Inventory Movement export does: every cell is in memory and writing the file takes a 16MB buffer.
+
 `GoLiveStoresService` backs the Dashboard **Go-Live Stores** tab (`dashboard.go-live-stores`,
 permission `view go-live stores dashboard`) — a rollout tracker, not an activity metric. A store goes
 live in the ISO week of its first ordering transaction: its first `store_orders` row with

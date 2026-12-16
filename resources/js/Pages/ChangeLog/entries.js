@@ -15,6 +15,24 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 16, 2026
+    {
+        date: '2026-12-16',
+        module: 'Adoption Rate Tracking',
+        type: 'improved',
+        title: 'Export to Excel works on long date ranges with all stores',
+        summary:
+            'Export to Excel stopped with a memory error on the Overall Adoption Rate tab when the report covered many weeks and many stores, such as August 31 to December 20 for 27 stores. The file now downloads, and the Overall Adoption Rate tab itself loads faster on a long range.',
+        steps: [
+            'Open Adoption Rate Tracking and choose the dates and the stores.',
+            'Open the tab you need and click Export to Excel.',
+        ],
+        rules: [
+            'No rate changed. The page, the Excel file and the dashboard show the same figures as before.',
+            'The Excel file still follows the tab, dates, stores and search you selected.',
+        ],
+        affects: 'Users who open or export Adoption Rate Tracking.',
+    },
     // ---------------------------------------------------------------- December 7, 2026
     {
         date: '2026-12-07',

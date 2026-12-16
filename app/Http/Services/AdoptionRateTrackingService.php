@@ -60,6 +60,36 @@ class AdoptionRateTrackingService
         'sap_masterfile_id',
     ];
 
+    /**
+     * The only wastages columns the wastage dataset reads. A whole model per
+     * wastage line was the largest single peak behind the Overall tab.
+     */
+    private const WASTAGE_COLUMNS = [
+        'id',
+        'entity_id',
+        'store_branch_id',
+        'wastage_no',
+        'wastage_status',
+        'wastage_date',
+        'created_at',
+        'approved_level1_date',
+        'approved_level2_date',
+    ];
+
+    /**
+     * What the memoised indicator datasets keep of each row: its store, its date
+     * and its Yes/No verdicts. The Overall tab and the Success Rate tab
+     * (SuccessRateService::TRANSACTION_SOURCES) read nothing else, and the five
+     * full row sets held together are what filled production's 128MB limit.
+     */
+    private const INDICATOR_ROW_FIELDS = [
+        'order' => ['store_branch_id', 'david_delivery_date', 'plotted'],
+        'commit' => ['store_branch_id', 'delivery_date', 'fg_on_time', 'traded_on_time'],
+        'receiving' => ['store_branch_id', 'sap_dr_date', 'on_time'],
+        'sales_upload' => ['store_branch_id', 'date_of_sales', 'sales_report_uploaded_on_time'],
+        'wastage' => ['store_branch_id', 'date_of_wastage', 'wastage_report_uploaded'],
+    ];
+
     private array $guidanceCutoffs = [];
 
     /**
@@ -332,13 +362,19 @@ class AdoptionRateTrackingService
         ];
     }
 
-    public function getCommitOrderTimelinessData(array $filters, User $user, bool $paginate = true): array
+    /**
+     * @param  bool  $withLines  false leaves the order lines unread, for a caller
+     *                           that only wants the statuses: those depend on the
+     *                           template alone (commitStatus()). The commit dates
+     *                           and pending keys of such rows are not real.
+     */
+    public function getCommitOrderTimelinessData(array $filters, User $user, bool $paginate = true, bool $withLines = true): array
     {
         [$dateFrom, $dateTo] = $this->resolveDateRange($filters);
         $storeIds = $this->resolveStoreIds($filters, $user);
         $templates = $this->resolveTemplates($filters);
 
-        $orders = $this->getCommitOrders($dateFrom, $dateTo, $storeIds, $templates);
+        $orders = $this->getCommitOrders($dateFrom, $dateTo, $storeIds, $templates, $withLines);
         $remarks = $this->getRemarks(self::TAB_COMMIT_ORDER_TIMELINESS, $dateFrom, $dateTo, $storeIds, $templates);
 
         $rows = $this->buildCommitRows($orders, $remarks);
@@ -495,6 +531,9 @@ class AdoptionRateTrackingService
      * datasets for its transaction volume, so without this a single request
      * would build all of them twice and run long enough to be killed.
      *
+     * Each dataset keeps its totals, but its rows carry only
+     * INDICATOR_ROW_FIELDS. A reader needing another field adds it there.
+     *
      * @return array<string, array> keyed by indicator: order, commit, receiving,
      *                              sales_upload, wastage
      */
@@ -517,12 +556,25 @@ class AdoptionRateTrackingService
             'search' => null,
         ]);
 
+        // Slimmed one by one, so a dataset's full rows are gone before the next
+        // one is built.
         return $this->indicatorDatasets[$key] = [
-            'order' => $this->getOrderingTimelinessData($baseFilters, $user, false),
-            'commit' => $this->getCommitOrderTimelinessData($baseFilters, $user, false),
-            'receiving' => $this->getDeliveryLoggingTimelinessData($baseFilters, $user, false),
-            'sales_upload' => $this->getSalesUploadTimelinessData($baseFilters, $user, false),
-            'wastage' => $this->getWastageUploadTimelinessData($baseFilters, $user, false),
+            'order' => $this->indicatorDataset('order', $this->getOrderingTimelinessData($baseFilters, $user, false)),
+            'commit' => $this->indicatorDataset('commit', $this->getCommitOrderTimelinessData($baseFilters, $user, false, false)),
+            'receiving' => $this->indicatorDataset('receiving', $this->getDeliveryLoggingTimelinessData($baseFilters, $user, false)),
+            'sales_upload' => $this->indicatorDataset('sales_upload', $this->getSalesUploadTimelinessData($baseFilters, $user, false)),
+            'wastage' => $this->indicatorDataset('wastage', $this->getWastageUploadTimelinessData($baseFilters, $user, false)),
+        ];
+    }
+
+    /** One indicator's dataset with its rows cut down to INDICATOR_ROW_FIELDS. */
+    private function indicatorDataset(string $indicator, array $data): array
+    {
+        $fields = array_flip(self::INDICATOR_ROW_FIELDS[$indicator]);
+
+        return [
+            'rows' => $data['rows']->map(fn (array $row) => array_intersect_key($row, $fields)),
+            'totals' => $data['totals'],
         ];
     }
 
@@ -1007,9 +1059,17 @@ class AdoptionRateTrackingService
         }
     }
 
-    private function getCommitOrders(Carbon $dateFrom, Carbon $dateTo, array $storeIds, array $templates): Collection
+    private function getCommitOrders(Carbon $dateFrom, Carbon $dateTo, array $storeIds, array $templates, bool $withLines = true): Collection
     {
-        return $this->getOrders($dateFrom, $dateTo, $storeIds, $templates, true);
+        $orders = $this->getOrders($dateFrom, $dateTo, $storeIds, $templates, $withLines);
+
+        if (!$withLines) {
+            // Empty rather than unset, or building the rows would lazy-load every
+            // order's lines one query at a time.
+            $orders->flatten(1)->each(fn (StoreOrder $order) => $order->setRelation('store_order_items', collect()));
+        }
+
+        return $orders;
     }
 
     private function getDeliveryLoggingOrders(Carbon $dateFrom, Carbon $dateTo, array $storeIds, array $templates): Collection
@@ -1127,7 +1187,7 @@ class AdoptionRateTrackingService
             ->orderBy('created_at')
             ->orderBy('wastage_no')
             ->orderBy('id')
-            ->get();
+            ->get(self::WASTAGE_COLUMNS);
     }
 
     private function getWastageUploadRemarks(Carbon $dateFrom, Carbon $dateTo, array $storeIds): Collection
@@ -1724,6 +1784,9 @@ class AdoptionRateTrackingService
      * stay on the row for reference only.
      * The row keeps a Yes (rather than NA) so it still counts as a transaction
      * on the Success Rate tab.
+     *
+     * If a status ever depends on the commit dates again, getIndicatorDatasets()
+     * must read the order lines again: it builds this dataset without them.
      */
     private function commitStatus(bool $excluded = false): string
     {

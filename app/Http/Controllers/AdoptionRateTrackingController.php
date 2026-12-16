@@ -52,6 +52,10 @@ class AdoptionRateTrackingController extends Controller
 
     public function export(Request $request)
     {
+        // Every cell of the sheet is held in memory, and writing the file needs a
+        // 16MB buffer on top; production's default limit is 128MB.
+        ini_set('memory_limit', '1024M');
+
         $filters = $request->only([
             'date_from',
             'date_to',

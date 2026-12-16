@@ -3,11 +3,13 @@
 namespace Tests\Unit\Services;
 
 use App\Http\Services\AdoptionRateTrackingService;
+use App\Http\Services\SuccessRateService;
 use App\Models\StoreBranch;
 use App\Models\StoreOrder;
 use App\Models\Supplier;
 use App\Models\Wastage;
 use Carbon\Carbon;
+use ReflectionClassConstant;
 use ReflectionMethod;
 use Tests\TestCase;
 
@@ -163,6 +165,53 @@ class AdoptionRateTrackingServiceTest extends TestCase
     {
         $this->assertSame('NA', $this->commitStatus(true));
         $this->assertSame('Yes', $this->commitStatus());
+    }
+
+    /**
+     * The Overall tab and the Success Rate tab read the memoised datasets. Their rows
+     * are cut down to keep the request inside production's 128MB, so a field the
+     * Success Rate tab counts by must never be cut away.
+     */
+    public function test_the_slimmed_indicator_rows_keep_every_field_the_success_rate_reads(): void
+    {
+        $sources = (new ReflectionClassConstant(SuccessRateService::class, 'TRANSACTION_SOURCES'))->getValue();
+        $method = new ReflectionMethod(AdoptionRateTrackingService::class, 'indicatorDataset');
+
+        foreach ($sources as $indicator => $source) {
+            $read = array_merge(['store_branch_id', $source['date']], $source['status']);
+            $row = array_fill_keys($read, 'kept') + ['row_key' => 'cut', 'remarks' => 'cut'];
+
+            $dataset = $method->invoke(new AdoptionRateTrackingService(), $indicator, [
+                'rows' => collect([$row]),
+                'totals' => ['adoption_rate' => 98.5],
+                'workflow_metrics' => [],
+            ]);
+
+            $this->assertEqualsCanonicalizing($read, array_keys($dataset['rows']->first()), $indicator);
+            $this->assertSame(['adoption_rate' => 98.5], $dataset['totals']);
+        }
+    }
+
+    /** getIndicatorDatasets() builds the commit rows without reading the order lines. */
+    public function test_commit_statuses_do_not_depend_on_the_order_lines(): void
+    {
+        $store = new StoreBranch(['name' => 'Store 1', 'branch_code' => 'S1']);
+        $orders = collect(['GSI-B', 'PUL-O', 'CPO'])
+            ->map(function (string $code) use ($store) {
+                $order = new StoreOrder(['order_date' => '2026-12-01']);
+                $order->setRelation('supplier', new Supplier(['supplier_code' => $code]));
+                $order->setRelation('store_branch', $store);
+                $order->setRelation('store_order_items', collect());
+
+                return collect([$order]);
+            });
+        $method = new ReflectionMethod(AdoptionRateTrackingService::class, 'buildCommitRows');
+
+        $rows = $method->invoke(new AdoptionRateTrackingService(), $orders, collect())->keyBy('supplier_code');
+
+        $this->assertSame(['Yes', 'Yes'], [$rows['GSI-B']['fg_on_time'], $rows['GSI-B']['traded_on_time']]);
+        $this->assertSame(['NA', 'Yes'], [$rows['PUL-O']['fg_on_time'], $rows['PUL-O']['traded_on_time']]);
+        $this->assertSame(['NA', 'NA'], [$rows['CPO']['fg_on_time'], $rows['CPO']['traded_on_time']]);
     }
 
     public function test_commit_rate_is_full_once_every_required_commit_counts_as_on_time(): void
