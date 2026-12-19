@@ -336,16 +336,19 @@ Since 2026-10-16 (`IntercoReceivingService`):
 
 `/wastage/create` and `/wastage/edit` search through `WastageController::getAvailableItems()`
 (`wastage.items.search`). A term matches SAP items by ItemCode / ItemDescription, one row per unit,
-and Sub-Preps by `pos_masterfiles_bom.POSCode` / `POSDescription` (`subPrepsMatching()`: only POS
-codes whose `pos_masterfiles.Category` is Sub-Prep; 10 at most, `more_products` flags the rest).
-**Any other POS product - a finished good - is not listed, and neither are its ingredients**
-(since 2026-11-22, at the business's request: searching "oat" listed the ingredients of every Oat
-drink). From 2026-10-05 to 2026-11-21 a matched product listed one SAP row per ingredient under an
-"Ingredients of" heading with an "Add all" button; that code (`recipeIngredientRows()`,
-`items-selected`, `recipe_qty`) is gone.
+and POS products by `pos_masterfiles_bom.POSCode` / `POSDescription` (`productsMatching()`: a
+Sub-Prep, or - since 2026-12-20 - a finished good, any other POS item, only while active; 10 at
+most, `more_products` flags the rest). Matched on the BOM, so a product with no recipe is never
+offered. **A product is one row, wasted as itself; its ingredients are never listed.** From
+2026-10-05 to 2026-11-21 a matched product listed one SAP row per ingredient under an "Ingredients
+of" heading with an "Add all" button (searching "oat" listed the ingredients of every Oat drink);
+that code (`recipeIngredientRows()`, `items-selected`, `recipe_qty`) is gone, and from 2026-11-22
+to 2026-12-19 a finished good was not listed at all. The ten products' BOMs and SAP rows are read
+in one go (`SubPrepRecipe::forItems()`), not per product.
 
-`ItemAutoComplete.vue` (shared with Interco, whose rows never carry `product`) lists a Sub-Prep under
-its product heading. **A row with stock <= 0 is listed but cannot be picked** (`canPick()`), unless
+`ItemAutoComplete.vue` (shared with Interco, whose rows never carry `product`) lists a product under
+its heading, worded by `product.type` (Sub-Prep / Finished Good); a POS row is `pos_masterfile_id`
+set. **A row with stock <= 0 is listed but cannot be picked** (`canPick()`), unless
 the search answered `allow_out_of_stock: true`: Wastage Settings' "Out-of-Stock Items on Create",
 **set per entity** (`settings` key `wastage.create_allow_out_of_stock.entity_<id>`, default off,
 `WastageApprovalSettingsService::allowsOutOfStockItems()`). Then the row reads "Can still be added",
@@ -414,6 +417,39 @@ a sale reads it** (`StoreTransactionReceiptProcessor`): 5 ml wasted x 100 Gm BOM
 Approval reads the BOM as it is at that moment and freezes what it used (next section), so editing a
 BOM afterwards no longer changes the wastage's figures in the report.
 
+## Finished good wastage
+
+Since 2026-12-20 (Rachelle: "pati yung mga Finish Goods avail sya sa wastage choices ... magbbreakdown
+sya into raw mats pagdating sa inventory movement") any other POS item with a BOM - a drink, a dish -
+is wasted as itself too, through the same line and the same code as a Sub-Prep. What differs:
+
+- **Which.** Active, with a BOM line of a non-zero BOM Qty (`WastageRequest::posItemRules()`, which
+  now asks a BOM of a Sub-Prep too). An inactive finished good is not even listed; an inactive
+  Sub-Prep still is, blocked, so its row can say why.
+- **Unit.** No finished good has a `pos_masterfiles.UOM` on the live lists, so the line is filed by
+  the `Order` (`POSMasterfile::wastageUnit()` / `wastageUnitOf()`, `ORDER_UNIT`): 1 = one order as
+  the BOM is written. One that has a UOM is filed in it. Never `UOM` raw for a wastage line.
+- **Cost** (confirmed by the business): the total cost of its BOM, `SubPrepRecipe::unitCost()` =
+  the sum of `ingredients()[].cost`. A BOM line costs its **Total Cost**; BOM Qty x Unit Cost only
+  where the total is blank. Nono's BOMs give the Unit Cost per recipe unit (0.10 per GRAM of milk)
+  beside a BOM Qty in the BOM unit (0.15 LIT, Total Cost 15.56), so the product of the two is
+  centavos; TC's lines have Total Cost = BOM Qty x Unit Cost on every line. The same `cost` is the
+  stock movement's cost at approval, for a Sub-Prep as well.
+- **A prep mix on the BOM** (a drink naming SP-0001) is not deducted from the mix's SAP rows:
+  `SubPrepRecipe` replaces the line with the mix's raw materials (`SubPrepBreakdown::breakDown()`, as
+  a sale posts them), and each entry keeps `sub_prep_code` / `sub_prep_description`, which the frozen
+  `bom_consumptions` lines carry. A mix in a unit its SAP rows do not convert blocks the row and the
+  approval. A Sub-Prep whose own BOM names another mix follows the same rule.
+- **Search row.** `sub_prep` false, `pos_item_type` "Finished Good", `stock` = orders the raw
+  materials cover, added up per stock row (a raw material may be on the BOM directly and again
+  inside a mix).
+- **Words.** `POSMasterfile::wastageType()` / `wastageTypeOf()` / `wastageTypeSql()` give "Sub-Prep"
+  or "Finished Good" to the search heading, the cart badge, `lineItem()['pos_item_type']`, the
+  report's `wastage_sub_preps[].type` (page badge, Excel note, PDF line) and the popup's line. The
+  payload key stays `wastage_sub_preps`.
+
+Everything else is the Sub-Prep section above: approval, negative stock, Scrap, freezing, reports.
+
 ## Sub-Prep breakdown
 
 "Not a SAP item" stopped being true for TC (2026-11-23, Rachelle: "dapat walang lalabas na subprep mix sa
@@ -463,7 +499,8 @@ Actual MEC, while its raw materials missed them. Wasting the POS Sub-Prep was th
 
 ## Frozen BOM consumption and the BOM change history
 
-Since 2026-11-11 a sale and an approved Sub-Prep wastage keep the ingredients they used.
+Since 2026-11-11 a sale and an approved POS item wastage (a Sub-Prep, or since 2026-12-20 a
+finished good) keep the ingredients they used.
 
 - **Frozen lines.** `bom_consumptions` holds one row per ingredient line used: `source_type` `sale`
   (with `store_transaction_id` / `store_transaction_item_id`) or `wastage` (`wastage_id`), the POS

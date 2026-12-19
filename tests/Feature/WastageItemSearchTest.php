@@ -12,8 +12,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The wastage item search finds SAP items, and a Sub-Prep by its POS code or description.
- * A finished product (any other POS product) is not listed, nor are its ingredients.
+ * The wastage item search finds SAP items, and a POS product - a Sub-Prep or a finished
+ * good - by its POS code or description. A product is listed as itself, never as its
+ * ingredients, and only while it has a BOM.
  *
  * The controller is called directly: every test HTTP request disconnects the database
  * on terminate(), which rolls back RefreshDatabase's transaction.
@@ -59,12 +60,26 @@ function wastageSearchFixture(): array
 
 function wastageSearchRecipe(string $posCode, string $posDescription, array $lines): void
 {
-    foreach ($lines as [$itemCode, $bomQty, $bomUom]) {
+    foreach ($lines as $line) {
+        [$itemCode, $bomQty, $bomUom] = $line;
+
         POSMasterfileBOM::create([
             'POSCode' => $posCode, 'POSDescription' => $posDescription, 'Assembly' => 'RM',
             'ItemCode' => $itemCode, 'ItemDescription' => $itemCode, 'BOMQty' => $bomQty, 'BOMUOM' => $bomUom,
+            'UnitCost' => $line[3] ?? 0, 'TotalCost' => $line[4] ?? null,
         ]);
     }
+}
+
+/** A product the store sells: any POS item that is not a Sub-Prep. It has no UOM, as on the live list. */
+function wastageSearchFinishedGood(string $posCode, string $posDescription, array $lines, bool $active = true): POSMasterfile
+{
+    $product = POSMasterfile::create([
+        'POSCode' => $posCode, 'POSDescription' => $posDescription, 'Category' => 'Signature Beverages', 'SRP' => 180, 'is_active' => $active,
+    ]);
+    wastageSearchRecipe($posCode, $posDescription, $lines);
+
+    return $product;
 }
 
 function wastageSearch(StoreBranch $store, string $search): array
@@ -83,23 +98,58 @@ function wastageSearchSubPrep(string $posCode, string $posDescription, array $li
     wastageSearchRecipe($posCode, $posDescription, $lines);
 }
 
-it('lists neither a finished product found by its POS code nor its ingredients', function () {
+it('lists nothing for a recipe whose product is not in the POS Masterlist', function () {
     $f = wastageSearchFixture();
 
+    // SP-0001 has BOM lines only.
     $result = wastageSearch($f['store'], 'SP-0001');
 
     expect($result['items'])->toBe([])
         ->and($result['more_products'])->toBeFalse();
 });
 
-it('finds items by their description and leaves a finished product of the same name out', function () {
+it('finds a finished good by its POS code as itself, by the Order, at the total cost of its BOM, without listing its ingredients', function () {
     $f = wastageSearchFixture();
+    // One order uses 150 Gm of cocoa at 0.50 and 0.02 Btl of syrup. The syrup's Unit Cost is per
+    // ml, its recipe unit, so its line costs its Total Cost of 2, not 0.02 x 0.10.
+    $drink = wastageSearchFinishedGood('FG-0500', 'Dark Mocha', [['RM-COCOA', 100, 'Gm', 0.5], ['RM-COCOA', 50, 'Gm', 0.5], ['RM-SYRUP', 0.02, 'Btl', 0.1, 2]]);
+    DB::table('product_inventory_stock_managers')->insert([
+        'product_inventory_id' => $f['sap']['RM-SYRUP|Btl'], 'store_branch_id' => $f['store']->id, 'quantity' => 1, 'action' => 'add',
+        'unit_cost' => 0, 'total_cost' => 0, 'transaction_date' => '2026-10-01', 'is_stock_adjustment_approved' => false,
+    ]);
+
+    $result = wastageSearch($f['store'], 'FG-0500');
+
+    expect($result['items'])->toHaveCount(1)
+        ->and($result['items'][0])->toMatchArray([
+            'id' => null, 'pos_masterfile_id' => $drink->id, 'sub_prep' => false, 'pos_item_type' => 'Finished Good',
+            'item_code' => 'FG-0500', 'description' => 'Dark Mocha', 'uom' => 'Order', 'alt_uom' => 'Order',
+            // 2,000 Gm of cocoa covers 13.33 orders and 1 Btl of syrup 50: the least of the two.
+            'stock' => 13.3333, 'blocked_reason' => null,
+        ])
+        // 150 x 0.50 + the syrup line's Total Cost of 2.
+        ->and((float) $result['items'][0]['cost_per_quantity'])->toBe(77.0)
+        ->and($result['items'][0]['product'])->toBe(['code' => 'FG-0500', 'description' => 'Dark Mocha', 'sub_prep' => false, 'uom' => 'Order', 'type' => 'Finished Good']);
+});
+
+it('lists a finished good found by its name after the items of that name', function () {
+    $f = wastageSearchFixture();
+    wastageSearchFinishedGood('FG-0501', 'Chocolate Frappe', [['RM-COCOA', 30, 'Gm', 0.5]]);
 
     $result = wastageSearch($f['store'], 'Chocolate');
 
     expect(array_map(fn ($item) => [$item['item_code'], $item['product']['code'] ?? null], $result['items']))->toBe([
         ['RM-SYRUP', null],
+        ['FG-0501', 'FG-0501'],
     ]);
+});
+
+it('leaves out a finished good that is inactive or has no BOM', function () {
+    $f = wastageSearchFixture();
+    wastageSearchFinishedGood('FG-0600', 'Retired Latte', [['RM-COCOA', 30, 'Gm', 0.5]], false);
+    wastageSearchFinishedGood('FG-0601', 'Recipeless Latte', []);
+
+    expect(wastageSearch($f['store'], 'Latte')['items'])->toBe([]);
 });
 
 it('keeps an item search as it was', function () {
@@ -121,7 +171,7 @@ it('still finds a Sub-Prep by its POS code, as itself', function () {
 
     expect($result['items'])->toHaveCount(1)
         ->and($result['items'][0])->toMatchArray(['sub_prep' => true, 'item_code' => 'SP-0100'])
-        ->and($result['items'][0]['product'])->toMatchArray(['code' => 'SP-0100', 'sub_prep' => true]);
+        ->and($result['items'][0]['product'])->toMatchArray(['code' => 'SP-0100', 'sub_prep' => true, 'type' => 'Sub-Prep']);
 });
 
 it('does not list the Sub-Preps of another entity', function () {

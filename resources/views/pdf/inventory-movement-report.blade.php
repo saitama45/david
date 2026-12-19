@@ -81,9 +81,9 @@
                     <td class="text-right">{{ \App\Support\ReportNumber::format($item['sales_qty']) }}</td>
                     <td class="text-right">
                         {{ \App\Support\ReportNumber::format($item['wastage_qty']) }}
-                        {{-- The part that is a wasted Sub-Prep, charged to this raw material through its BOM --}}
+                        {{-- The part that is a wasted Sub-Prep or finished good, charged to this raw material through its BOM --}}
                         @foreach($item['wastage_sub_preps'] ?? [] as $subPrep)
-                            <div style="font-size: 80%; font-weight: normal; color: #92400e;">Sub-Prep {{ $subPrep['code'] }}: {{ \App\Support\ReportNumber::format($subPrep['quantity']) }}</div>
+                            <div style="font-size: 80%; font-weight: normal; color: #92400e;">{{ $subPrep['type'] ?? 'Sub-Prep' }} {{ $subPrep['code'] }}: {{ \App\Support\ReportNumber::format($subPrep['quantity']) }}</div>
                         @endforeach
                     </td>
                     <td class="text-right">{{ $item['supplies_counted'] ? \App\Support\ReportNumber::format($item['supplies_qty']) : '-' }}</td>

@@ -58,12 +58,12 @@ const dropdownRef = ref(null)
 const listRef = ref(null)
 
 // An item with no stock on hand is listed, so it is clear why it is missing, but cannot be picked -
-// unless the search said out-of-stock items are allowed. A Sub-Prep the server blocked never can;
-// its `stock` is what its raw materials cover.
+// unless the search said out-of-stock items are allowed. A POS product (a Sub-Prep or a finished
+// good, `pos_masterfile_id`) the server blocked never can; its `stock` is what its raw materials cover.
 const isOutOfStock = (item) => !(Number(item.stock) > 0)
 const canPick = (item) => !item.blocked_reason && (allowOutOfStock.value || !isOutOfStock(item))
 
-// A Sub-Prep row carries its POS product and is listed under that product's heading.
+// A Sub-Prep or finished good row carries its POS product and is listed under that product's heading.
 // The index is the row's place in searchResults, which the keyboard moves through.
 const resultGroups = computed(() => {
     const groups = []
@@ -404,7 +404,7 @@ if (props.modelValue && typeof props.modelValue === 'object') {
             }"
         >
             <template v-for="group in resultGroups" :key="group.key">
-                <!-- A Sub-Prep is listed under the heading of its POS product -->
+                <!-- A Sub-Prep or a finished good is listed under the heading of its POS product -->
                 <div
                     v-if="group.product"
                     data-product-heading
@@ -412,7 +412,7 @@ if (props.modelValue && typeof props.modelValue === 'object') {
                 >
                     <div class="min-w-0">
                         <div class="text-[11px] font-semibold uppercase tracking-wide text-amber-700">
-                            Sub-Prep
+                            {{ group.product.type || 'Sub-Prep' }}
                         </div>
                         <div class="text-sm font-semibold text-gray-900 truncate" :title="`${group.product.code} - ${group.product.description || ''}`">
                             <Highlight :text="group.product.code" />
@@ -426,13 +426,13 @@ if (props.modelValue && typeof props.modelValue === 'object') {
                 >
                     <span>Items</span>
                     <button type="button" class="font-medium normal-case tracking-normal text-amber-700 hover:underline" @click.stop="showProducts">
-                        {{ productGroupCount }} matching {{ productGroupCount === 1 ? 'Sub-Prep' : 'Sub-Preps' }} below ↓
+                        {{ productGroupCount }} matching {{ productGroupCount === 1 ? 'product' : 'products' }} below ↓
                     </button>
                 </div>
 
                 <div
                     v-for="{ item, index } in group.rows"
-                    :key="`${group.key}|${item.sub_prep ? 'sub-prep' : item.id}`"
+                    :key="`${group.key}|${item.pos_masterfile_id ? 'pos-item' : item.id}`"
                     :data-result-index="index"
                     class="px-3 py-2 border-b border-gray-100 last:border-b-0 scroll-mt-14"
                     :class="[
@@ -454,14 +454,14 @@ if (props.modelValue && typeof props.modelValue === 'object') {
                             </div>
                             <div class="text-xs text-gray-500">
                                 UOM: {{ item.alt_uom || item.uom || 'not set' }}
-                                <span v-if="item.sub_prep" class="text-amber-700">
+                                <span v-if="item.pos_masterfile_id" class="text-amber-700">
                                     · Wasted as itself
                                 </span>
                             </div>
                         </div>
 
-                        <!-- A Sub-Prep has no stock of its own: what counts is what its raw materials cover -->
-                        <div v-if="item.sub_prep" class="ml-2 text-right max-w-[45%]">
+                        <!-- A POS product has no stock of its own: what counts is what its raw materials cover -->
+                        <div v-if="item.pos_masterfile_id" class="ml-2 text-right max-w-[45%]">
                             <template v-if="canPick(item) && !isOutOfStock(item)">
                                 <div class="text-sm font-medium text-green-600">
                                     Enough for {{ item.stock }} {{ item.alt_uom }}

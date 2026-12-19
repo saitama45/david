@@ -81,7 +81,7 @@ class Wastage extends Model implements Auditable
         return $this->belongsTo(SAPMasterfile::class);
     }
 
-    /** The Sub-Prep a line wastes as itself; such a line has no SAP item. */
+    /** The POS item - a Sub-Prep or a finished good - a line wastes as itself; such a line has no SAP item. */
     public function posMasterfile()
     {
         return $this->belongsTo(POSMasterfile::class);
@@ -89,7 +89,8 @@ class Wastage extends Model implements Auditable
 
     /**
      * The item a line wastes, under the keys the pages read a SAP row by: the row itself,
-     * or - for a Sub-Prep line - the POS item, its UOM standing in for both units.
+     * or - for a Sub-Prep or finished good line - the POS item, the unit it is wasted in
+     * standing in for both units.
      */
     public function lineItem(): ?array
     {
@@ -108,9 +109,10 @@ class Wastage extends Model implements Auditable
                 'id' => null,
                 'ItemCode' => $this->posMasterfile->POSCode,
                 'ItemDescription' => $this->posMasterfile->POSDescription,
-                'BaseUOM' => $this->posMasterfile->UOM,
-                'AltUOM' => $this->posMasterfile->UOM,
-                'sub_prep' => true,
+                'BaseUOM' => $this->posMasterfile->wastageUnit(),
+                'AltUOM' => $this->posMasterfile->wastageUnit(),
+                'sub_prep' => $this->posMasterfile->isSubPrep(),
+                'pos_item_type' => $this->posMasterfile->wastageType(),
             ];
         }
 

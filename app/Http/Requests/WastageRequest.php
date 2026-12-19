@@ -55,14 +55,14 @@ class WastageRequest extends FormRequest
                     'required',
                     'array',
                 ];
-                // A line wastes a SAP item, or - a Sub-Prep - a POS item, never both.
+                // A line wastes a SAP item, or - a Sub-Prep or a finished good - a POS item, never both.
                 $rules['items.*.sap_masterfile_id'] = [
                     'nullable',
                     'required_without:items.*.pos_masterfile_id',
                     'prohibits:items.*.pos_masterfile_id',
                     'exists:sap_masterfiles,id',
                 ];
-                $rules['items.*.pos_masterfile_id'] = $this->subPrepRules();
+                $rules['items.*.pos_masterfile_id'] = $this->posItemRules();
                 $rules['items.*.wastage_qty'] = [
                     'required',
                     'numeric',
@@ -180,14 +180,14 @@ class WastageRequest extends FormRequest
                 'mimes:jpeg,jpg,png',
                 'max:5120', // 5MB max
             ];
-            // A line wastes a SAP item, or - a Sub-Prep - a POS item, never both.
+            // A line wastes a SAP item, or - a Sub-Prep or a finished good - a POS item, never both.
             $rules['cartItems.*.sap_masterfile_id'] = [
                 'nullable',
                 'required_without:cartItems.*.pos_masterfile_id',
                 'prohibits:cartItems.*.pos_masterfile_id',
                 'exists:sap_masterfiles,id',
             ];
-            $rules['cartItems.*.pos_masterfile_id'] = $this->subPrepRules();
+            $rules['cartItems.*.pos_masterfile_id'] = $this->posItemRules();
             $rules['cartItems.*.quantity'] = [
                 'required',
                 'numeric',
@@ -211,10 +211,11 @@ class WastageRequest extends FormRequest
     }
 
     /**
-     * Only a Sub-Prep can be wasted as a POS item: active, in the active entity, and with
-     * the UOM its quantity is filed in.
+     * A POS item - a Sub-Prep or a finished good - is wasted as itself only while it is active,
+     * in the active entity, and has a BOM to deduct its raw materials by. A Sub-Prep also needs
+     * the UOM its quantity is filed in; a finished good without one is wasted by the Order.
      */
-    private function subPrepRules(): array
+    private function posItemRules(): array
     {
         return [
             'nullable',
@@ -222,8 +223,12 @@ class WastageRequest extends FormRequest
             function (string $attribute, mixed $value, \Closure $fail) {
                 $posItem = \App\Models\POSMasterfile::find($value);
 
-                if (!$posItem || !$posItem->isSubPrep() || !$posItem->is_active || blank($posItem->UOM)) {
-                    $fail('Only an active Sub-Prep with a UOM in the POS Masterlist can be added as itself.');
+                if (!$posItem || !$posItem->is_active) {
+                    $fail('Only an active Sub-Prep or finished good in the POS Masterlist can be added as itself.');
+                } elseif ($posItem->wastageUnit() === '') {
+                    $fail("Sub-Prep {$posItem->POSCode} has no UOM in the POS Masterlist, so it cannot be added as itself.");
+                } elseif (!\App\Models\POSMasterfileBOM::where('POSCode', $posItem->POSCode)->where('BOMQty', '<>', 0)->exists()) {
+                    $fail("{$posItem->POSCode} has no BOM, so its raw materials cannot be deducted. Add the raw materials themselves.");
                 }
             },
         ];
@@ -259,7 +264,7 @@ class WastageRequest extends FormRequest
 
         $messages['cartItems.*.sap_masterfile_id.required'] = 'Please select a product for each item.';
         $messages['cartItems.*.sap_masterfile_id.required_without'] = 'Please select a product for each item.';
-        $messages['cartItems.*.sap_masterfile_id.prohibits'] = 'An item cannot be both a SAP item and a Sub-Prep.';
+        $messages['cartItems.*.sap_masterfile_id.prohibits'] = 'An item cannot be both a SAP item and a POS item.';
         $messages['cartItems.*.sap_masterfile_id.exists'] = 'Selected product is invalid.';
 
         $messages['cartItems.*.quantity.required'] = 'Quantity is required for each item.';
@@ -286,7 +291,7 @@ class WastageRequest extends FormRequest
 
         $messages['items.*.sap_masterfile_id.required'] = 'Please select a product for each item.';
         $messages['items.*.sap_masterfile_id.required_without'] = 'Please select a product for each item.';
-        $messages['items.*.sap_masterfile_id.prohibits'] = 'An item cannot be both a SAP item and a Sub-Prep.';
+        $messages['items.*.sap_masterfile_id.prohibits'] = 'An item cannot be both a SAP item and a POS item.';
         $messages['items.*.sap_masterfile_id.exists'] = 'Selected product is invalid.';
 
         $messages['items.*.wastage_qty.required'] = 'Wastage quantity is required for each item.';

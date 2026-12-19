@@ -44,10 +44,60 @@ class POSMasterfile extends Model implements Auditable
     /** The Category of an item a store prepares itself (a mix, a sauce) rather than sells. */
     public const SUB_PREP_CATEGORY = 'SUB-PREP';
 
+    /** What a wasted POS item is called on a wastage line and in the reports. */
+    public const SUB_PREP_LABEL = 'Sub-Prep';
+
+    public const FINISHED_GOOD_LABEL = 'Finished Good';
+
+    /** The unit a finished good with no UOM is wasted by: one order of it, as its BOM is written. */
+    public const ORDER_UNIT = 'Order';
+
     /** A Sub-Prep can be wasted as itself; its BOM says which raw materials that used up. */
     public function isSubPrep(): bool
     {
-        return strtoupper(trim((string) $this->Category)) === self::SUB_PREP_CATEGORY;
+        return self::isSubPrepCategory($this->Category);
+    }
+
+    public static function isSubPrepCategory(?string $category): bool
+    {
+        return strtoupper(trim((string) $category)) === self::SUB_PREP_CATEGORY;
+    }
+
+    /**
+     * A POS item is wasted as itself as a Sub-Prep or - any other product, something the store
+     * sells - a Finished Good. Either way its BOM says which raw materials that used up.
+     */
+    public function wastageType(): string
+    {
+        return self::wastageTypeOf($this->Category);
+    }
+
+    public static function wastageTypeOf(?string $category): string
+    {
+        return self::isSubPrepCategory($category) ? self::SUB_PREP_LABEL : self::FINISHED_GOOD_LABEL;
+    }
+
+    /** wastageTypeOf() in SQL, for a query that words a line by its POS item's Category. */
+    public static function wastageTypeSql(string $categoryColumn): string
+    {
+        return "CASE WHEN UPPER(LTRIM(RTRIM(COALESCE({$categoryColumn}, '')))) = '" . self::SUB_PREP_CATEGORY . "' "
+            . "THEN '" . self::SUB_PREP_LABEL . "' ELSE '" . self::FINISHED_GOOD_LABEL . "' END";
+    }
+
+    /**
+     * The unit its wastage is filed in: its UOM. A finished good usually has none, and is
+     * wasted by the Order; a Sub-Prep without one cannot be wasted at all.
+     */
+    public function wastageUnit(): string
+    {
+        return self::wastageUnitOf($this->Category, $this->UOM);
+    }
+
+    public static function wastageUnitOf(?string $category, ?string $uom): string
+    {
+        $unit = trim((string) $uom);
+
+        return $unit !== '' || self::isSubPrepCategory($category) ? $unit : self::ORDER_UNIT;
     }
 
     /**

@@ -25,6 +25,9 @@ use Illuminate\Support\Facades\Validator;
  * It holds no stock: approval deducts, and the Inventory Movement Report charges, the raw
  * materials on its BOM - the BOM Qty of each for every unit wasted, as a sale would.
  *
+ * A finished good (any other POS item with a BOM) is wasted as itself the same way, valued
+ * at the total cost of its BOM and filed by the Order when it has no UOM.
+ *
  * Controllers and services are called directly: every test HTTP request disconnects the
  * database on terminate(), which rolls back RefreshDatabase's transaction.
  */
@@ -110,10 +113,10 @@ function subPrepSearch(array $f, string $search): array
         ->getData(true)['items'];
 }
 
-function subPrepWastage(array $f, float $qty, WastageStatus $status, string $reason = 'Spoilage'): \Illuminate\Support\Collection
+function subPrepWastage(array $f, float $qty, WastageStatus $status, string $reason = 'Spoilage', ?POSMasterfile $posItem = null): \Illuminate\Support\Collection
 {
     Wastage::create([
-        'store_branch_id' => $f['store']->id, 'wastage_no' => 'WS-SP-1', 'pos_masterfile_id' => $f['subPrep']->id,
+        'store_branch_id' => $f['store']->id, 'wastage_no' => 'WS-SP-1', 'pos_masterfile_id' => ($posItem ?? $f['subPrep'])->id,
         'wastage_qty' => $qty, 'approverlvl1_qty' => $qty, 'approverlvl2_qty' => $status === WastageStatus::APPROVED_LVL2 ? $qty : null,
         'cost' => 12.5, 'reason' => $reason, 'wastage_status' => $status->value, 'created_by' => $f['user']->id,
     ]);
@@ -139,13 +142,28 @@ it('offers a Sub-Prep as the only row of its group, at its Supplier Items cost, 
             // 2,000 Gm of cocoa covers 1,000 ml and 1,000 Gm of sugar 333.33 ml: the least of the two.
             'stock' => 333.3333, 'blocked_reason' => null,
         ])
-        ->and($rows[0]['product'])->toBe(['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'sub_prep' => true, 'uom' => 'ml']);
+        ->and($rows[0]['product'])->toBe(['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'sub_prep' => true, 'uom' => 'ml', 'type' => 'Sub-Prep']);
 });
 
-it('lists neither a finished product nor its ingredients', function () {
+it('offers a finished good as itself at the total cost of its BOM, in its UOM or by the Order', function () {
     $f = subPrepFixture();
 
-    expect(subPrepSearch($f, 'Mocha Latte'))->toBe([]);
+    $rows = subPrepSearch($f, 'Mocha Latte');
+
+    expect($rows)->toHaveCount(1)
+        ->and($rows[0])->toMatchArray([
+            'sub_prep' => false, 'pos_item_type' => 'Finished Good', 'pos_masterfile_id' => $f['drink']->id, 'id' => null,
+            'item_code' => 'FG-0001', 'description' => 'Mocha Latte', 'alt_uom' => 'Cup',
+            // 2,000 Gm of cocoa covers 200 cups of 10 Gm.
+            'stock' => 200, 'blocked_reason' => null,
+        ])
+        // 10 Gm of cocoa at 0.50; the SRP of 180 is not a cost.
+        ->and((float) $rows[0]['cost_per_quantity'])->toBe(5.0);
+
+    // With no UOM, as finished goods are on the live list, it is wasted by the Order and never blocked for it.
+    $f['drink']->update(['UOM' => null]);
+
+    expect(subPrepSearch($f, 'Mocha Latte')[0])->toMatchArray(['alt_uom' => 'Order', 'blocked_reason' => null]);
 });
 
 it('blocks a Sub-Prep while a raw material is out of stock, and one with no UOM', function () {
@@ -172,7 +190,7 @@ it('lets an out-of-stock Sub-Prep be added while Wastage Settings allows out-of-
     expect(subPrepSearch($f, 'SP-0001')[0]['blocked_reason'])->toBe('No UOM in the POS Masterlist');
 });
 
-it('accepts only a Sub-Prep as a POS line, and never a line that is both', function () {
+it('accepts a Sub-Prep or a finished good with a BOM as a POS line, and never a line that is both', function () {
     $f = subPrepFixture();
     $errors = function (array $line) use ($f) {
         $request = WastageRequest::create('/wastage', 'POST', [
@@ -185,9 +203,16 @@ it('accepts only a Sub-Prep as a POS line, and never a line that is both', funct
 
     expect($errors(['pos_masterfile_id' => $f['subPrep']->id]))->toBe([])
         ->and($errors(['sap_masterfile_id' => $f['sap']['RM-COCOA|Gm']]))->toBe([])
-        ->and($errors(['pos_masterfile_id' => $f['drink']->id]))->toBe(['cartItems.0.pos_masterfile_id'])
+        ->and($errors(['pos_masterfile_id' => $f['drink']->id]))->toBe([])
         ->and($errors([]))->toContain('cartItems.0.sap_masterfile_id')
         ->and($errors(['pos_masterfile_id' => $f['subPrep']->id, 'sap_masterfile_id' => $f['sap']['RM-COCOA|Gm']]))->toContain('cartItems.0.sap_masterfile_id');
+
+    // A product with no BOM has nothing to deduct, and an inactive one is no longer sold.
+    $plain = POSMasterfile::create(['POSCode' => 'FG-0002', 'POSDescription' => 'Bottled Water', 'Category' => 'Retail', 'SRP' => 40, 'is_active' => true]);
+    $f['drink']->update(['is_active' => false]);
+
+    expect($errors(['pos_masterfile_id' => $plain->id]))->toBe(['cartItems.0.pos_masterfile_id'])
+        ->and($errors(['pos_masterfile_id' => $f['drink']->id]))->toBe(['cartItems.0.pos_masterfile_id']);
 });
 
 it('files a Sub-Prep line at its Supplier Items cost, whatever cost the form sent', function () {
@@ -205,7 +230,76 @@ it('files a Sub-Prep line at its Supplier Items cost, whatever cost the form sen
         ->and((float) $line->cost)->toBe(0.53)
         ->and($line->lineItem())->toBe([
             'id' => null, 'ItemCode' => 'SP-0001', 'ItemDescription' => 'Chocolate Mix', 'BaseUOM' => 'ml', 'AltUOM' => 'ml', 'sub_prep' => true,
+            'pos_item_type' => 'Sub-Prep',
         ]);
+});
+
+it('files a finished good line at the total cost of its BOM, whatever cost the form sent, by the Order when it has no UOM', function () {
+    $f = subPrepFixture();
+    $f['drink']->update(['UOM' => null]);
+
+    $created = app(WastageService::class)->createMultipleWastageRecords([
+        'store_branch_id' => $f['store']->id, 'wastage_date' => '2026-10-05', 'remarks' => 'Wrong order',
+        'cartItems' => [['pos_masterfile_id' => $f['drink']->id, 'quantity' => 2, 'cost' => 999, 'reason' => 'Spoilage']],
+    ], $f['user']->id);
+
+    $line = Wastage::with(['sapMasterfile', 'posMasterfile'])->findOrFail($created->first()->id);
+
+    expect($line->sap_masterfile_id)->toBeNull()
+        ->and((int) $line->pos_masterfile_id)->toBe($f['drink']->id)
+        // 10 Gm of cocoa at 0.50 per order, never the SRP of 180.
+        ->and((float) $line->cost)->toBe(5.0)
+        ->and($line->lineItem())->toBe([
+            'id' => null, 'ItemCode' => 'FG-0001', 'ItemDescription' => 'Mocha Latte', 'BaseUOM' => 'Order', 'AltUOM' => 'Order', 'sub_prep' => false,
+            'pos_item_type' => 'Finished Good',
+        ]);
+});
+
+it('deducts the raw materials of an approved finished good through its BOM, a prep mix on it broken down into its own', function () {
+    $f = subPrepFixture();
+    // One Mocha Latte also takes 20 ml of Chocolate Mix: 40 Gm of cocoa and 60 Gm of sugar.
+    POSMasterfileBOM::create([
+        'POSCode' => 'FG-0001', 'POSDescription' => 'Mocha Latte', 'Assembly' => 'SP', 'ItemCode' => 'SP-0001',
+        'ItemDescription' => 'Chocolate Mix', 'BOMQty' => 20, 'BOMUOM' => 'ml', 'UnitCost' => 0.53,
+    ]);
+
+    // 10 x 0.50 of its own cocoa, and the mix at the cost of what it is made of: 40 x 0.50 + 60 x 0.10.
+    expect((float) subPrepSearch($f, 'Mocha Latte')[0]['cost_per_quantity'])->toBe(31.0);
+
+    $wastages = subPrepWastage($f, 2, WastageStatus::APPROVED_LVL1, 'Spoilage', $f['drink']);
+    app(WastageService::class)->finalizeWastageApproval($wastages, $f['store']->id, $f['user']->id, 'level2');
+
+    // 2 orders used (10 + 40) x 2 = 100 Gm of cocoa (0.1 Bag) and 60 x 2 = 120 Gm of sugar (0.12 Kg).
+    expect(round(subPrepBalance($f, 'RM-COCOA|Bag'), 4))->toBe(1.9)
+        ->and(round(subPrepBalance($f, 'RM-SUGAR|Kg'), 4))->toBe(0.88);
+
+    // Only the raw materials moved: the mix holds no stock.
+    $movements = DB::table('product_inventory_stock_managers')->where('action', 'out')->where('remarks', 'like', '%WS-SP-1')
+        ->get()->keyBy('product_inventory_id');
+    expect($movements->keys()->map(fn ($id) => (int) $id)->sort()->values()->all())
+        ->toBe(collect([$f['sap']['RM-COCOA|Bag'], $f['sap']['RM-SUGAR|Kg']])->sort()->values()->all())
+        ->and(round((float) $movements[$f['sap']['RM-COCOA|Bag']]->quantity, 4))->toBe(0.1)
+        // 2 x (10 + 40) Gm x 0.50.
+        ->and(round((float) $movements[$f['sap']['RM-COCOA|Bag']]->total_cost, 2))->toBe(50.0);
+
+    // Frozen at approval, the part that came through the mix marked with it.
+    $lines = DB::table('bom_consumptions')->where('wastage_id', $wastages->first()->id)->orderBy('id')->get()
+        ->map(fn ($line) => [$line->item_code, $line->sub_prep_code, (float) $line->qty])->all();
+    expect($lines)->toBe([['RM-COCOA', null, 20.0], ['RM-COCOA', 'SP-0001', 80.0], ['RM-SUGAR', 'SP-0001', 120.0]]);
+
+    $today = now('Asia/Manila')->toDateString();
+    $filters = ['date_from' => $today, 'date_to' => $today];
+    $cocoa = SAPMasterfile::where('ItemCode', 'RM-COCOA')->get();
+    $row = collect(app(InventoryMovementService::class)->movementData($cocoa, $filters + ['branch_id' => $f['store']->id]))->first();
+    $popup = app(\App\Http\Services\InventoryMovementDetailService::class)->details($cocoa, $f['store']->id, $filters, 'wastage', 1, null);
+
+    // The report charges the cocoa and says which finished good it was; the popup adds up to it.
+    expect($row['wastage_qty'])->toBe(0.1)
+        ->and($row['wastage_sub_preps'])->toBe([
+            ['code' => 'FG-0001', 'description' => 'Mocha Latte', 'uom' => 'Cup', 'wasted_qty' => 2.0, 'quantity' => 0.1, 'type' => 'Finished Good'],
+        ])
+        ->and($popup['total'])->toBe(0.1)
+        ->and(collect($popup['rows'])->pluck('details')->unique()->values()->all())->toBe(['Finished Good FG-0001 Mocha Latte · Spoilage']);
 });
 
 it('values a Sub-Prep that Supplier Items does not price in its unit at 0, never at its SRP', function () {
@@ -304,7 +398,7 @@ it('keeps an approved Sub-Prep wastage at the recipe of its approval when the BO
     // Still 10 Gm = 0.01 Bag, in the figure, its Sub-Prep breakdown and its popup alike.
     expect($row['wastage_qty'])->toBe(0.01)
         ->and($row['wastage_sub_preps'])->toBe([
-            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.01],
+            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.01, 'type' => 'Sub-Prep'],
         ])
         ->and($popup['total'])->toBe(0.01);
 });
@@ -357,10 +451,10 @@ it('charges an approved Sub-Prep wastage to its raw materials in the Inventory M
         ->and($rows['RM-SUGAR'])->toMatchArray(['uom' => 'Kg', 'wastage_qty' => 0.015, 'theoretical_qty' => -0.015, 'unconverted_units' => []])
         // The report says how much of each figure is the Sub-Prep: 0.01 of cocoa's 0.05 Bag, all of the sugar.
         ->and($rows['RM-COCOA']['wastage_sub_preps'])->toBe([
-            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.01],
+            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.01, 'type' => 'Sub-Prep'],
         ])
         ->and($rows['RM-SUGAR']['wastage_sub_preps'])->toBe([
-            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.015],
+            ['code' => 'SP-0001', 'description' => 'Chocolate Mix', 'uom' => 'ml', 'wasted_qty' => 5.0, 'quantity' => 0.015, 'type' => 'Sub-Prep'],
         ]);
 });
 

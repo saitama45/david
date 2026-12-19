@@ -99,7 +99,7 @@ class WastageService
 
         $movementIds = [];
         foreach ($deductionData['deductions'] as $deduction) {
-            // A negative quantity (a Sub-Prep BOM line with a negative BOM Qty) is added to stock.
+            // A negative quantity (a BOM line with a negative BOM Qty) is added to stock.
             $adds = $deduction['quantity'] < 0;
             $quantity = abs($deduction['quantity']);
             $totalCost = abs($deduction['total_cost']);
@@ -123,8 +123,8 @@ class WastageService
             ])->id;
         }
 
-        // What each wasted Sub-Prep used of its raw materials, frozen at its recipe of today, so
-        // a BOM changed later does not move this wastage in the reports.
+        // What each wasted Sub-Prep or finished good used of its raw materials, frozen at its
+        // recipe of today, so a BOM changed later does not move this wastage in the reports.
         foreach ($relatedWastages as $item) {
             \App\Support\BomConsumptions::recordSubPrepWastage($item, \App\Support\BomConsumptions::POSTED, $movementIds);
         }
@@ -166,8 +166,8 @@ class WastageService
                 ? ($item->approverlvl1_qty ?? $item->wastage_qty)
                 : ($item->approverlvl2_qty ?? $item->approverlvl1_qty ?? $item->wastage_qty);
 
-            // A Sub-Prep holds no stock itself: what was wasted is deducted from the raw
-            // materials on its BOM, the BOM Qty of each for every unit wasted.
+            // A Sub-Prep or a finished good holds no stock itself: what was wasted is deducted
+            // from the raw materials on its BOM, the BOM Qty of each for every unit wasted.
             if ($item->sapMasterfile === null && $item->posMasterfile !== null) {
                 $ingredients = \App\Support\SubPrepRecipe::ingredients($item->posMasterfile);
 
@@ -236,7 +236,7 @@ class WastageService
                 continue;
             }
 
-            // A Sub-Prep whose BOM gives an item back (negative BOM Qty) adds it to stock: no shortfall to check.
+            // A BOM that gives an item back (negative BOM Qty) adds it to stock: no shortfall to check.
             if ($totalQtyToDeductInBaseUom < 0) {
                 $deductions[] = [
                     'product_stock' => ProductInventoryStock::where('product_inventory_id', $targetSapMasterfile->id)
@@ -369,7 +369,7 @@ class WastageService
                     'sap_masterfile_id' => $item['sap_masterfile_id'] ?? null,
                     'pos_masterfile_id' => $item['pos_masterfile_id'] ?? null,
                     'wastage_qty' => $item['quantity'],
-                    'cost' => !empty($item['pos_masterfile_id']) ? $this->subPrepCost($item['pos_masterfile_id']) : $item['cost'],
+                    'cost' => !empty($item['pos_masterfile_id']) ? $this->posItemCost($item['pos_masterfile_id']) : $item['cost'],
                     'reason' => $item['reason'],
                     'remarks' => $data['remarks'] ?? null,
                     'image_url' => $item['image_url'] ?? null,
@@ -389,10 +389,10 @@ class WastageService
     }
 
     /**
-     * A Sub-Prep line is valued at its Cost on the Supplier Items list for its unit,
-     * whatever the form sent.
+     * A POS item line is valued whatever the form sent: a Sub-Prep at its Cost on the Supplier
+     * Items list for its unit, a finished good at the total cost of its BOM.
      */
-    private function subPrepCost(int|string $posMasterfileId): float
+    private function posItemCost(int|string $posMasterfileId): float
     {
         return \App\Support\SubPrepRecipe::unitCost(\App\Models\POSMasterfile::findOrFail($posMasterfileId));
     }
@@ -496,11 +496,11 @@ class WastageService
                     'reason' => $itemData['reason'],
                 ];
 
-                // A Sub-Prep line keeps the cost it was filed at; a new one takes today's.
+                // A Sub-Prep or finished good line keeps the cost it was filed at; a new one takes today's.
                 if ($posMasterfileId) {
                     $updateData['cost'] = $existingRecord && (int) $existingRecord->pos_masterfile_id === (int) $posMasterfileId
                         ? $existingRecord->cost
-                        : $this->subPrepCost($posMasterfileId);
+                        : $this->posItemCost($posMasterfileId);
                 }
 
                 // Use the explicitly passed imageUrl for all items in the transaction

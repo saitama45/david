@@ -729,11 +729,11 @@ class WastageController extends Controller
             $limit = $search ? 50 : 100;
             $candidates = $query->limit($limit * 4)->get();
 
-            // A search also finds a Sub-Prep by its POS code or description; it is wasted as
-            // itself, the one row of its group. Any other POS product - a finished good - is not
-            // listed, nor are its ingredients: a store wastes the item itself.
-            [$subPreps, $moreProducts] = $search ? $this->subPrepsMatching($search) : [collect(), false];
-            $subPrepRecipes = $subPreps->map(fn ($posItem) => \App\Support\SubPrepRecipe::ingredients($posItem));
+            // A search also finds a POS product by its POS code or description: a Sub-Prep, or a
+            // finished good. It is wasted as itself, the one row of its group; its raw materials
+            // are not listed (they are deducted through its BOM when the wastage is approved).
+            [$products, $moreProducts] = $search ? $this->productsMatching($search) : [collect(), false];
+            $recipes = \App\Support\SubPrepRecipe::forItems($products);
 
             // Each item's SOH sits on its SAP base-unit row; every unit shows it converted.
             $sapRows = SAPMasterfile::whereIn('ItemCode', $candidates->pluck('ItemCode')->unique()->values()->all())
@@ -753,7 +753,7 @@ class WastageController extends Controller
 
             $itemIds = $items
                 ->map(fn ($item) => $stockUnits->get($item->ItemCode)?->stockRowFor($item->AltUOM)?->id)
-                ->merge($subPrepRecipes->flatten(1)->map(fn ($ingredient) => $ingredient['stock_row']?->id))
+                ->merge($recipes->flatten(1)->map(fn ($ingredient) => $ingredient['stock_row']?->id))
                 ->filter()->unique()->values()->all();
 
             $stockByProductId = DB::table('product_inventory_stock_managers')
@@ -794,11 +794,14 @@ class WastageController extends Controller
             // Wastage Settings, per entity: whether an item with no stock on hand may be added.
             $allowOutOfStock = app(WastageApprovalSettingsService::class)->allowsOutOfStockItems();
 
-            $subPrepRows = $subPreps->map(fn ($subPrep, $posCode) => $this->subPrepRow($subPrep, $subPrepRecipes->get($posCode), $stockByProductId, $allowOutOfStock) + [
-                'product' => ['code' => $subPrep->POSCode, 'description' => $subPrep->POSDescription, 'sub_prep' => true, 'uom' => $subPrep->UOM],
+            $productRows = $products->map(fn ($product, $posCode) => $this->productRow($product, $recipes->get($posCode), $stockByProductId, $allowOutOfStock) + [
+                'product' => [
+                    'code' => $product->POSCode, 'description' => $product->POSDescription, 'sub_prep' => $product->isSubPrep(),
+                    'uom' => $product->wastageUnit(), 'type' => $product->wastageType(),
+                ],
             ]);
 
-            $processedItems = $items->map($present)->concat($subPrepRows->values())->values();
+            $processedItems = $items->map($present)->concat($productRows->values())->values();
 
             return response()->json([
                 'items' => $processedItems,
@@ -819,25 +822,28 @@ class WastageController extends Controller
     }
 
     /**
-     * The Sub-Preps whose POS code or description matches the search, keyed by upper-case POS
-     * code, and whether more matched than the ones returned. Any other POS product is a finished
-     * good, which the wastage search does not list.
+     * The POS products whose POS code or description matches the search - Sub-Preps and
+     * finished goods alike - keyed by upper-case POS code, and whether more matched than the
+     * ones returned. A Sub-Prep is listed even when inactive, so its row can say why it cannot
+     * be added; a finished good no longer sold is left out, or a discontinued menu would fill
+     * the ten places.
      *
      * @return array{0: \Illuminate\Support\Collection<string, POSMasterfile>, 1: bool}
      */
-    private function subPrepsMatching(string $search, int $maxProducts = 10): array
+    private function productsMatching(string $search, int $maxProducts = 10): array
     {
-        $subPrepCodes = POSMasterfile::query()
-            ->select('POSCode')
-            ->whereRaw('UPPER(LTRIM(RTRIM([Category]))) = ?', [POSMasterfile::SUB_PREP_CATEGORY]);
+        $isSubPrep = 'UPPER(LTRIM(RTRIM([Category]))) = ?';
+        $wastable = fn ($query) => $query->where(function ($either) use ($isSubPrep) {
+            $either->where('is_active', true)->orWhereRaw($isSubPrep, [POSMasterfile::SUB_PREP_CATEGORY]);
+        });
 
-        // Matched on the BOM, so a Sub-Prep with no recipe is not offered.
+        // Matched on the BOM, so a product with no recipe is not offered.
         $posCodes = POSMasterfileBOM::query()
             ->where(function ($q) use ($search) {
                 $q->where('POSCode', 'like', "%{$search}%")
                   ->orWhere('POSDescription', 'like', "%{$search}%");
             })
-            ->whereIn('POSCode', $subPrepCodes)
+            ->whereIn('POSCode', POSMasterfile::query()->select('POSCode')->tap($wastable))
             ->groupBy('POSCode')
             ->orderByRaw('MIN(POSDescription)')
             ->orderBy('POSCode')
@@ -846,57 +852,69 @@ class WastageController extends Controller
 
         $key = fn ($posCode) => strtoupper(trim((string) $posCode));
         $byCode = POSMasterfile::whereIn('POSCode', $posCodes->take($maxProducts)->all())
+            ->tap($wastable)
             ->orderBy('id')
             ->get()
-            ->filter(fn ($posItem) => $posItem->isSubPrep())
             ->keyBy(fn ($posItem) => $key($posItem->POSCode));
 
-        $subPreps = $posCodes->take($maxProducts)
+        $products = $posCodes->take($maxProducts)
             ->mapWithKeys(fn ($posCode) => [$key($posCode) => $byCode->get($key($posCode))])
             ->filter();
 
-        return [$subPreps, $posCodes->count() > $maxProducts];
+        return [$products, $posCodes->count() > $maxProducts];
     }
 
     /**
-     * The row that adds a Sub-Prep to a wastage record. It holds no stock of its own, so
-     * `stock` is how many of its units the raw materials on hand cover, and it cannot be
-     * added (`blocked_reason`) while one of them is out or cannot be deducted. With out-of-stock
-     * items allowed (Wastage Settings), an out-of-stock raw material is only noted (`stock_note`).
+     * The row that adds a POS product - a Sub-Prep or a finished good - to a wastage record as
+     * itself. It holds no stock of its own, so `stock` is how many of its units the raw
+     * materials on hand cover, and it cannot be added (`blocked_reason`) while one of them is
+     * out or cannot be deducted. With out-of-stock items allowed (Wastage Settings), an
+     * out-of-stock raw material is only noted (`stock_note`).
      *
      * @param  \Illuminate\Support\Collection  $ingredients  as SubPrepRecipe::ingredients() returns them
      * @param  \Illuminate\Support\Collection  $stockByProductId  stock on hand per SAP stock row id
      */
-    private function subPrepRow(POSMasterfile $subPrep, $ingredients, $stockByProductId, bool $allowOutOfStock = false): array
+    private function productRow(POSMasterfile $product, $ingredients, $stockByProductId, bool $allowOutOfStock = false): array
     {
         $outOfStock = [];
         $unconverted = [];
         $covers = null;
+        // What one unit of the product takes from each stock row, in that row's unit: a raw
+        // material may be on the BOM twice (in two units, or once more inside a prep mix).
+        $needs = [];
 
         foreach ($ingredients as $ingredient) {
             $name = $ingredient['item_description'] ?: $ingredient['item_code'];
 
             if (! $ingredient['stock_row'] || ! $ingredient['factor']) {
-                $unconverted[] = $name;
+                $unconverted[$name] = $name;
                 continue;
             }
 
-            // A negative BOM Qty gives the item back, so its stock never limits the wastage.
-            if ($ingredient['bom_qty'] <= 0) {
-                continue;
-            }
-
-            // On hand in the BOM unit, then how many units of the Sub-Prep that makes.
-            $onHand = ($stockByProductId->get($ingredient['stock_row']->id)->stock_on_hand ?? 0) / $ingredient['factor'];
-            if ($onHand <= 0) {
-                $outOfStock[] = $name;
-            }
-            $covers = min($covers ?? INF, $onHand / $ingredient['bom_qty']);
+            $needs[$ingredient['stock_row']->id] ??= ['name' => $name, 'qty' => 0.0];
+            $needs[$ingredient['stock_row']->id]['qty'] += $ingredient['bom_qty'] * $ingredient['factor'];
         }
 
+        foreach ($needs as $stockRowId => $need) {
+            // A negative BOM Qty gives the item back, so its stock never limits the wastage.
+            if ($need['qty'] <= 0) {
+                continue;
+            }
+
+            // On hand, then how many units of the product that makes.
+            $onHand = (float) ($stockByProductId->get($stockRowId)->stock_on_hand ?? 0);
+            if ($onHand <= 0) {
+                $outOfStock[] = $need['name'];
+            }
+            $covers = min($covers ?? INF, $onHand / $need['qty']);
+        }
+
+        $unconverted = array_values($unconverted);
+
         $blockedReason = match (true) {
-            ! $subPrep->is_active => 'Inactive in the POS Masterlist',
-            blank($subPrep->UOM) => 'No UOM in the POS Masterlist',
+            ! $product->is_active => 'Inactive in the POS Masterlist',
+            // A finished good with no UOM is wasted by the Order; a Sub-Prep needs its unit.
+            $product->wastageUnit() === '' => 'No UOM in the POS Masterlist',
             $ingredients->isEmpty() => 'Its BOM has no quantities',
             $unconverted !== [] => 'No unit conversion in the SAP Masterlist for ' . implode(', ', $unconverted),
             $outOfStock !== [] && ! $allowOutOfStock => 'Out of stock: ' . implode(', ', $outOfStock),
@@ -905,14 +923,16 @@ class WastageController extends Controller
 
         return [
             'id' => null,
-            'pos_masterfile_id' => $subPrep->id,
-            'sub_prep' => true,
-            'item_code' => $subPrep->POSCode,
-            'description' => $subPrep->POSDescription,
-            'uom' => $subPrep->UOM,
-            'alt_uom' => $subPrep->UOM,
-            // Its Cost on the Supplier Items list for this unit, not its SRP.
-            'cost_per_quantity' => \App\Support\SubPrepRecipe::unitCost($subPrep),
+            'pos_masterfile_id' => $product->id,
+            'sub_prep' => $product->isSubPrep(),
+            'pos_item_type' => $product->wastageType(),
+            'item_code' => $product->POSCode,
+            'description' => $product->POSDescription,
+            'uom' => $product->wastageUnit(),
+            'alt_uom' => $product->wastageUnit(),
+            // A Sub-Prep: its Cost on the Supplier Items list for this unit. A finished good:
+            // the total cost of its BOM. Never the SRP.
+            'cost_per_quantity' => \App\Support\SubPrepRecipe::unitCost($product, $ingredients),
             'stock' => $blockedReason === null ? round(max(0.0, (float) $covers), 4) : 0,
             'blocked_reason' => $blockedReason,
             'stock_note' => $blockedReason === null && $outOfStock !== [] ? 'Out of stock: ' . implode(', ', $outOfStock) : null,

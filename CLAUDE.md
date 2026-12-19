@@ -464,16 +464,20 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   cache, rejecting parks it as `soh_adjustment_rejected`. Never add either action to a balance, and
   never post a correction any other way. `/soh-adjustment` lists SAP unit rows, not the dead
   `product_inventories` table. Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#soh-adjustment).
-- **A wastage line can have no SAP item: a Sub-Prep line.** A POS item of the `Sub-Prep` category
-  (`POSMasterfile::isSubPrep()`) is wasted as itself - `wastages.pos_masterfile_id` set,
-  `sap_masterfile_id` NULL, qty in the POS item's UOM, cost = its Supplier Items cost for that unit
-  (`SubPrepRecipe::unitCost()`; the SRP is a selling price, never a cost). Read a line's item with
-  `Wastage::lineItem()`, never `sapMasterfile->...` without a fallback. It holds no stock: approval
-  deducts, and the Inventory Movement Report charges, its raw materials through `App\Support\SubPrepRecipe`
-  (BOM Qty x quantity, **per one unit, as a sale reads the BOM**). Anything that sums wastage per SAP
-  item must add that breakdown. Any other POS product (a finished good) is never a line, and since
-  2026-11-22 the search does not list it or its ingredients at all (the business asked for it gone).
-  Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#sub-prep-wastage).
+- **A wastage line can have no SAP item: a POS item line, a Sub-Prep or (since 2026-12-20) a finished good.**
+  `wastages.pos_masterfile_id` is set and `sap_masterfile_id` NULL. A Sub-Prep (`POSMasterfile::isSubPrep()`)
+  is filed in its POS UOM at its Supplier Items cost; a finished good (any other active POS item with a BOM)
+  by the `Order` when it has no UOM (`wastageUnit()`; none has one on the live lists), at the total of its BOM
+  lines' **Total Cost** (`SubPrepRecipe::unitCost()`; the SRP is a selling price, never a cost). Never price a
+  BOM line as BOM Qty x Unit Cost where it has a Total Cost: Nono's BOMs give the Unit Cost per recipe gram
+  beside a BOM Qty in LIT / KG. Read a line's item with `Wastage::lineItem()`, never `sapMasterfile->...`
+  without a fallback; a POS line is `pos_masterfile_id` set (`sub_prep` is true for a Sub-Prep only), and
+  `wastageType()` words it. It holds no stock: approval deducts, and the Inventory Movement Report charges,
+  its raw materials through `App\Support\SubPrepRecipe` (BOM Qty x quantity, **per one unit, as a sale reads
+  the BOM**; a prep mix on the BOM is broken down into its own raw materials). Anything that sums wastage per
+  SAP item must add that breakdown. The search lists a product as itself, never its ingredient list (that
+  list was removed 2026-11-22 at the business's request).
+  Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#finished-good-wastage).
 - **A Sub-Prep is broken down into its BOM wherever its code appears, and is never a report row** (since 2026-11-23).
   TC also lists its mixes on the SAP Masterlist and the MEC template (SP-0001 Matcha Prep Mix, 430 Gm = 1 Batch), and
   drinks' BOMs name them. `App\Support\SubPrepBreakdown` (POS Category SUB-PREP **with** a BOM; BOM Qty per POS UOM,
@@ -532,7 +536,7 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   **BOMQty may be negative, never 0** (since 2026-11-11, import accepts "(0.25)" too): a sale adds that item
   back, its return takes it out, and a Sub-Prep's negative line adds back on wastage approval
   (`SubPrepRecipe` keeps it; the wastage search leaves it out of the stock coverage). Never filter BOM lines to `> 0`.
-- **A past sale or Sub-Prep wastage is read from what it used, never from today's BOM** (since 2026-11-11).
+- **A past sale or POS item wastage (Sub-Prep, finished good) is read from what it used, never from today's BOM** (since 2026-11-11).
   Posting and wastage approval freeze their ingredient lines into `bom_consumptions` (`App\Support\BomConsumptions`)
   and set `bom_frozen_at`; the Inventory Movement Report, its popup and its activity filter sum those lines and
   fall back to the BOM only where `bom_frozen_at` is NULL (`InventoryMovementService::frozenConsumption()` /

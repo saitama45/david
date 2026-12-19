@@ -190,9 +190,10 @@ const populateFormFromProps = () => {
 
           return {
             id: wastageItem.id,
-            // A Sub-Prep line comes with its POS item in place of the SAP row, and no SAP id.
+            // A Sub-Prep or finished good line comes with its POS item in place of the SAP row, and no SAP id.
             sap_masterfile_id: itemDetails.id,
             pos_masterfile_id: wastageItem.pos_masterfile_id ?? null,
+            pos_item_type: itemDetails.pos_item_type ?? null,
             item_code: itemDetails.ItemCode,
             description: itemDetails.ItemDescription || 'No description',
             quantity: wastageItem.wastage_qty,
@@ -271,14 +272,17 @@ const handleAutoCompleteItemSelect = (item) => {
 // Cart management functions
 // The cart line of an item picked from the search
 const cartLineFor = (item, id) => {
-  // A Sub-Prep is valued at its Supplier Items cost, 0 when it has none; any other item with no cost counts as 1.
-  const cost = item.sub_prep ? Number(item.cost_per_quantity || 0) : Number(item.cost_per_quantity || 1.0)
+  // A POS item is valued by the server (a Sub-Prep at its Supplier Items cost, a finished good at the
+  // total cost of its BOM), 0 when it has none; any other item with no cost counts as 1.
+  const isPosItem = Boolean(item.pos_masterfile_id)
+  const cost = isPosItem ? Number(item.cost_per_quantity || 0) : Number(item.cost_per_quantity || 1.0)
 
   return {
     id, // unique client-side ID (negative to distinguish from DB IDs)
-    // A line is a SAP item or - a Sub-Prep - a POS item, never both.
-    sap_masterfile_id: item.sub_prep ? null : item.id,
-    pos_masterfile_id: item.sub_prep ? item.pos_masterfile_id : null,
+    // A line is a SAP item or - a Sub-Prep or a finished good - a POS item, never both.
+    sap_masterfile_id: isPosItem ? null : item.id,
+    pos_masterfile_id: isPosItem ? item.pos_masterfile_id : null,
+    pos_item_type: isPosItem ? (item.pos_item_type || 'Sub-Prep') : null,
     item_code: item.item_code,
     description: item.description || 'No description',
     quantity: 1,
@@ -288,12 +292,12 @@ const cartLineFor = (item, id) => {
     reason: 'Spoilage',
     images: [], // Per-item images
     existing_image_urls: [], // Per-item existing image urls
-    recipe_note: item.sub_prep ? 'Sub-Prep: its raw materials are deducted on approval' : null,
+    recipe_note: isPosItem ? `${item.pos_item_type || 'Sub-Prep'}: its raw materials are deducted on approval` : null,
   }
 }
 
 // Whether a cart line already holds the item picked in the search
-const isSameItem = (line, item) => (item.sub_prep
+const isSameItem = (line, item) => (item.pos_masterfile_id
   ? line.pos_masterfile_id === item.pos_masterfile_id
   : line.sap_masterfile_id === item.id)
 
@@ -586,14 +590,14 @@ const handleReasonBlur = (item) => {
                 v-model="selectedAutoCompleteItem"
                 :sending-store-id="parseInt(form.store_branch_id)"
                 search-route="wastage.items.search"
-                placeholder="Type an item or a Sub-Prep, at least 3 characters..."
-                no-results-label="items or Sub-Preps"
+                placeholder="Type an item, a Sub-Prep or a finished good, at least 3 characters..."
+                no-results-label="items, Sub-Preps or finished goods"
                 :dropdown-max-width="480"
                 :disabled="!form.store_branch_id || isLoading"
                 @item-selected="handleAutoCompleteItemSelect"
               />
               <p class="text-xs text-gray-500">
-                Search by item code or item name. A Sub-Prep is found by its POS code or name and is added as itself.
+                Search by item code or item name. A Sub-Prep or a finished good is found by its POS code or name and is added as itself; its raw materials are deducted on approval.
               </p>
             </div>
 
@@ -655,7 +659,7 @@ const handleReasonBlur = (item) => {
                       <div>
                         <div class="font-medium text-gray-900">
                           {{ item.item_code }}
-                          <span v-if="item.pos_masterfile_id" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">Sub-Prep</span>
+                          <span v-if="item.pos_masterfile_id" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">{{ item.pos_item_type || 'Sub-Prep' }}</span>
                         </div>
                         <div class="text-sm text-gray-500">{{ item.description }}</div>
                         <div v-if="item.recipe_note" class="text-xs text-amber-700">{{ item.recipe_note }}</div>

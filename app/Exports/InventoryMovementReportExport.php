@@ -229,8 +229,8 @@ class InventoryMovementReportExport implements FromCollection, ShouldAutoSize, W
                 $sheet->getRowDimension(4)->setRowHeight(20);
                 $sheet->getRowDimension(5)->setRowHeight(20);
 
-                // A wastage figure that includes a wasted Sub-Prep is shaded and carries a note
-                // saying which Sub-Prep, as the page marks it.
+                // A wastage figure that includes a wasted Sub-Prep or finished good is shaded and
+                // carries a note saying which one, as the page marks it.
                 foreach (collect($this->movementData)->values() as $index => $item) {
                     $subPreps = ((array) $item)['wastage_sub_preps'] ?? [];
 
@@ -241,8 +241,8 @@ class InventoryMovementReportExport implements FromCollection, ShouldAutoSize, W
                     $cell = self::WASTAGE_COLUMN.(self::FIRST_DATA_ROW + $index);
                     $sheet->getComment($cell)->getText()->createTextRun(implode("\n", array_map(
                         fn ($subPrep) => sprintf(
-                            'Sub-Prep %s %s: %s %s wasted = %s %s of this item',
-                            $subPrep['code'], $subPrep['description'], \App\Support\ReportNumber::format($subPrep['wasted_qty']), $subPrep['uom'],
+                            '%s %s %s: %s %s wasted = %s %s of this item',
+                            $subPrep['type'] ?? \App\Models\POSMasterfile::SUB_PREP_LABEL, $subPrep['code'], $subPrep['description'], \App\Support\ReportNumber::format($subPrep['wasted_qty']), $subPrep['uom'],
                             \App\Support\ReportNumber::format($subPrep['quantity']), ((array) $item)['uom']
                         ),
                         $subPreps

@@ -15,6 +15,58 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 20, 2026
+    {
+        date: '2026-12-20',
+        module: 'Wastage Record',
+        type: 'new',
+        title: 'Search Items lists finished goods: a Finished Good is wasted as itself and its raw materials are deducted on approval',
+        summary:
+            'Before, Search Items on Create Wastage Record listed only items and Sub-Preps, so a wasted drink or dish had to be recorded one raw material at a time. Now a finished good, any product on the POS Masterlist that has a BOM, is found by its POS code or name and added as itself. When the wastage gets its final approval, the system deducts the raw materials on its BOM from the stock of the store.',
+        steps: [
+            'Open Wastage Record and click New Wastage Record. Select the Store Branch and the Wastage Date.',
+            'In Search Items, type at least 3 characters of the POS code or name of the product, for example "latte".',
+            'The product is listed under a heading marked Finished Good, with "Wasted as itself" and how many orders the raw materials on hand are enough for.',
+            'Pick it and click Add Items. In the cart the line is marked Finished Good with the note "its raw materials are deducted on approval".',
+            'Enter the Quantity as the number of orders wasted, choose the Reason, attach the evidence and click Save Wastage Record.',
+            'The record goes through Wastage Approval 1st Level and Wastage Approval 2nd Level as any other.',
+        ],
+        rules: [
+            'A quantity of 1 is one order of the product, as its BOM is written. 2 orders wasted deduct 2 times the BOM Qty of every raw material. The UoM shows as Order unless the POS Masterlist gives the product a UOM.',
+            'The Cost of one order is the total cost of its BOM, the sum of the Total Cost of every line on the BOM List. The system sets it when the record is saved. The SRP is never used.',
+            'Only an active product that has a BOM is listed. A product with no BOM is not listed, because there is nothing to break it down into. Record its raw materials one by one instead.',
+            'A search lists ten products at most. When more match, the list says so. Type more of the name or code to narrow it.',
+            'The product holds no stock of its own. It shows "Cannot be added" with "Out of stock" and the names of the raw materials while one of them has no stock on hand, unless Out-of-Stock Items on Create is on for the entity in Wastage Settings.',
+            'Stock moves only at the final approval. Each raw material follows Negative Stock on Approval: the approver confirms the raw materials that would go below zero.',
+            'A Sub-Prep on the BOM of the product is broken down into its own raw materials, because a prep mix holds no stock.',
+            'The wastage keeps the recipe it was approved with. Changing the BOM afterwards does not change a wastage already approved.',
+            'The same product cannot be added twice to one record. Change its Quantity in the cart instead.',
+            'This applies to every entity, and to Edit Wastage Record as well. Items and Sub-Preps are searched and recorded as before.',
+            'The Wastage Report and the wastage exports show the line by the POS code and name of the product.',
+        ],
+        affects: 'Store users who record wastage, the approvers of Wastage Approval 1st Level and 2nd Level, and Finance who read the wastage and inventory reports.',
+    },
+    {
+        date: '2026-12-20',
+        module: 'Inventory Movement Report',
+        type: 'improved',
+        title: 'Wastage Qty includes the raw materials of a wasted finished good, on a line marked Finished Good',
+        summary:
+            'A finished good can now be recorded in Wastage Record as itself. The Inventory Movement Report never lists the finished good. Its wastage is broken down into the raw materials on its BOM and added to the Wastage Qty of each one, the same way a wasted Sub-Prep already was.',
+        steps: [
+            'Open the Inventory Movement Report for the store and the dates.',
+            'Find a raw material of the wasted product. Under its Wastage Qty, a line marked Finished Good shows how much of the figure came from the product and its name.',
+            'Hover the line to read how many orders were wasted. Click the Wastage Qty to open its transactions, where the line reads Finished Good with the POS code, the name and the reason.',
+        ],
+        rules: [
+            'Each raw material is charged its BOM Qty for every order wasted, converted to the unit the report shows. 2 orders of a drink that uses 18 Gm of coffee add 36 Gm to the Wastage Qty of the coffee.',
+            'Only wastage with its final approval is counted, as for any other wastage.',
+            'The Excel export shades the Wastage Qty cell and adds a note naming the finished good. The PDF shows it as a small line under the figure.',
+            'The Theoretical SOH and the Variance of the raw material follow, and so does the Qty Variance / Cost Variance Report, which reads the same figures.',
+            'A line marked Sub-Prep still shows the part that came from a wasted Sub-Prep.',
+        ],
+        affects: 'Finance, inventory and store users who read the Inventory Movement Report and the Qty Variance / Cost Variance Report.',
+    },
     // ---------------------------------------------------------------- December 16, 2026
     {
         date: '2026-12-16',

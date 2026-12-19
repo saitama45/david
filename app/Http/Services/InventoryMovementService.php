@@ -112,7 +112,7 @@ class InventoryMovementService
 
         $metrics = ['ordered', 'committed', 'received', 'sales', 'wastage', 'interco_in', 'interco_out', 'interco_pending', 'beg_bal', 'actual_mec'];
         $totals = array_fill_keys($metrics, collect());
-        // The wastage rows that came from a wasted Sub-Prep, kept apart so the report can name it.
+        // The wastage rows that came from a wasted Sub-Prep or finished good, kept apart so the report can name it.
         $subPrepWastage = collect();
 
         $prevMonth = Carbon::parse($dateFrom)->subMonth();
@@ -250,9 +250,9 @@ class InventoryMovementService
                 ->groupBy('wastages.store_branch_id', 'sap.ItemCode', DB::raw($unitKey('sap.AltUOM')))
                 ->get());
 
-            // 3.5 A wasted Sub-Prep is a POS item with no stock of its own: it is charged to
-            // the raw materials on its BOM, the BOM Qty of each per unit wasted, as a sale is.
-            // What was wasted is summed per Sub-Prep first, so each row can say which one it is.
+            // 3.5 A wasted Sub-Prep or finished good is a POS item with no stock of its own: it is
+            // charged to the raw materials on its BOM, the BOM Qty of each per unit wasted, as a
+            // sale is. What was wasted is summed per POS item first, so each row can say which one it is.
             $subPrepWasted = DB::table('wastages')
                 ->whereNull('sap_masterfile_id')
                 ->whereNotNull('pos_masterfile_id')
@@ -262,7 +262,7 @@ class InventoryMovementService
                 ->groupBy('store_branch_id', 'pos_masterfile_id')
                 ->select('store_branch_id', 'pos_masterfile_id', DB::raw('SUM(COALESCE(approverlvl2_qty, 0)) as wasted'));
 
-            // What each wasted Sub-Prep used: frozen at its approval, or - for a wastage approved
+            // What each wasted POS item used: frozen at its approval, or - for a wastage approved
             // before the lines were kept and not yet frozen - its BOM of today.
             $used = self::frozenConsumption(\App\Support\BomConsumptions::WASTAGE)
                 ->whereIn('bc.store_branch_id', $branchChunk)
@@ -291,8 +291,8 @@ class InventoryMovementService
                 ->joinSub($subPrepWasted, 'w', fn ($join) => $join->on('w.store_branch_id', '=', 'c.branch_id')->on('w.pos_masterfile_id', '=', 'c.pos_masterfile_id'))
                 ->join('pos_masterfiles as pm', 'c.pos_masterfile_id', '=', 'pm.id')
                 ->select(['c.branch_id', 'c.item_code', 'c.unit', DB::raw('SUM(c.qty) as qty'),
-                    'pm.POSCode as pos_code', 'pm.POSDescription as pos_description', 'pm.UOM as pos_uom', 'w.wasted'])
-                ->groupBy('c.branch_id', 'c.item_code', 'c.unit', 'pm.POSCode', 'pm.POSDescription', 'pm.UOM', 'w.wasted')
+                    'pm.POSCode as pos_code', 'pm.POSDescription as pos_description', 'pm.UOM as pos_uom', 'pm.Category as pos_category', 'w.wasted'])
+                ->groupBy('c.branch_id', 'c.item_code', 'c.unit', 'pm.POSCode', 'pm.POSDescription', 'pm.UOM', 'pm.Category', 'w.wasted')
                 ->get();
 
             $totals['wastage'] = $totals['wastage']->merge($subPrepRows);
@@ -374,8 +374,8 @@ class InventoryMovementService
                     $values[$metric] = round($values[$metric], 6);
                 }
 
-                // The part of the wastage that came from wasted Sub-Preps, per Sub-Prep, in the
-                // display unit. A unit that does not convert is already under unconverted_units.
+                // The part of the wastage that came from wasted Sub-Preps and finished goods, per
+                // POS item, in the display unit. A unit that does not convert is already under unconverted_units.
                 $wastedSubPreps = [];
                 foreach ($subPrepWastage->get($branchId, collect())->get($itemCode, []) as $row) {
                     $size = $unitSizes[$row->unit === '' ? $blankUnit : $row->unit] ?? null;
@@ -387,9 +387,12 @@ class InventoryMovementService
                     $wastedSubPreps[$row->pos_code] ??= [
                         'code' => $row->pos_code,
                         'description' => $row->pos_description,
-                        'uom' => trim((string) $row->pos_uom),
+                        // A finished good with no UOM is wasted by the Order.
+                        'uom' => \App\Models\POSMasterfile::wastageUnitOf($row->pos_category, $row->pos_uom),
                         'wasted_qty' => (float) $row->wasted,
                         'quantity' => 0.0,
+                        // Sub-Prep or Finished Good: what the report marks the line as.
+                        'type' => \App\Models\POSMasterfile::wastageTypeOf($row->pos_category),
                     ];
                     $wastedSubPreps[$row->pos_code]['quantity'] = round($wastedSubPreps[$row->pos_code]['quantity'] + (float) $row->qty * $size, 6);
                 }
@@ -435,7 +438,7 @@ class InventoryMovementService
                     'beg_bal_qty' => $values['beg_bal'],
                     'sales_qty' => $values['sales'],
                     'wastage_qty' => $values['wastage'],
-                    // Which wasted Sub-Preps are in that figure, and how much of it each is.
+                    // Which wasted Sub-Preps and finished goods are in that figure, and how much of it each is.
                     'wastage_sub_preps' => array_values($wastedSubPreps),
                     // The part of a figure that is a Sub-Prep's own quantity broken down: metric
                     // (beg_bal, sales, wastage, actual_mec, ...) => [code, description, quantity].
@@ -539,7 +542,7 @@ class InventoryMovementService
     }
 
     /**
-     * The frozen ingredient lines of sales or Sub-Prep wastage that still count: a sales
+     * The frozen ingredient lines of sales or POS item (Sub-Prep, finished good) wastage that still count: a sales
      * correction marks the lines it replaced superseded instead of removing them.
      * InventoryMovementDetailService reads the same lines, so the popup adds up to the figure.
      */
@@ -551,7 +554,7 @@ class InventoryMovementService
     }
 
     /**
-     * Narrows a query of sales (store_transactions) or Sub-Prep wastages to those not frozen yet,
+     * Narrows a query of sales (store_transactions) or POS item wastages to those not frozen yet,
      * which still read today's BOM. A frozen one is read from its lines alone, even with none.
      */
     public static function notFrozen(string $table): \Closure

@@ -6,7 +6,8 @@ use App\Models\Wastage;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What a sale or a wasted Sub-Prep used of its raw materials, frozen when its stock is posted.
+ * What a sale, or a wasted Sub-Prep or finished good, used of its raw materials, frozen when
+ * its stock is posted.
  *
  * The Inventory Movement Report (and the Qty / Cost Variance report and the Month End Count
  * template, which read it) sums these lines instead of joining today's BOM, so editing a recipe
@@ -86,9 +87,11 @@ final class BomConsumptions
     }
 
     /**
-     * The lines of one approved Sub-Prep wastage: its BOM read now (at approval, or by the
-     * backfill), for the quantity approved at Level 2, which is what the report sums. A Scrap
-     * line moves no stock but is still in the report's wastage figure, so it gets lines too.
+     * The lines of one approved wastage of a POS item (a Sub-Prep or a finished good): its BOM
+     * read now (at approval, or by the backfill), for the quantity approved at Level 2, which is
+     * what the report sums. A Scrap line moves no stock but is still in the report's wastage
+     * figure, so it gets lines too. A raw material that came through a prep mix on the BOM
+     * keeps that mix's code, as a sale's line does.
      *
      * @param  array<int|string, int>  $movementIds  stock row id => the approval's stock movement id
      */
@@ -127,10 +130,12 @@ final class BomConsumptions
                 'qty' => $qty,
                 'stock_row_id' => $stockRowId,
                 'stock_qty' => $stockQty,
-                // The BOM cost of one stock unit: cost is per one unit of the Sub-Prep.
+                // The BOM cost of one stock unit: cost is per one unit of the POS item.
                 'unit_cost' => $stockQty ? abs($ingredient['cost'] / ($ingredient['bom_qty'] * $ingredient['factor'])) : null,
                 'movement_id' => $stockRowId !== null ? ($movementIds[$stockRowId] ?? null) : null,
                 'origin' => $origin,
+                'sub_prep_code' => $ingredient['sub_prep_code'],
+                'sub_prep_description' => $ingredient['sub_prep_description'],
             ]);
             $count++;
         }

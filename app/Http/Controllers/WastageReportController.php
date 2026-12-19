@@ -101,7 +101,7 @@ class WastageReportController extends Controller
         $query = Wastage::query()
             ->leftJoin('store_branches', 'store_branches.id', '=', 'wastages.store_branch_id')
             ->leftJoin('sap_masterfiles', 'sap_masterfiles.id', '=', 'wastages.sap_masterfile_id')
-            // A Sub-Prep line has a POS item in place of the SAP one.
+            // A Sub-Prep or finished good line has a POS item in place of the SAP one.
             ->leftJoin('pos_masterfiles', 'pos_masterfiles.id', '=', 'wastages.pos_masterfile_id')
             ->when(!empty($assignedStoreIds), function ($q) use ($assignedStoreIds) {
                 $q->whereIn('wastages.store_branch_id', $assignedStoreIds);
@@ -192,7 +192,10 @@ class WastageReportController extends Controller
                 'wastages.pos_masterfile_id',
                 DB::raw('MAX(COALESCE(sap_masterfiles.ItemCode, pos_masterfiles.POSCode)) as item_code'),
                 DB::raw('MAX(COALESCE(sap_masterfiles.ItemDescription, pos_masterfiles.POSDescription)) as item_description'),
-                DB::raw('MAX(COALESCE(sap_masterfiles.BaseUOM, pos_masterfiles.UOM)) as uom'),
+                // A finished good with no UOM is wasted by the Order (POSMasterfile::wastageUnit()).
+                DB::raw("MAX(COALESCE(sap_masterfiles.BaseUOM, NULLIF(LTRIM(RTRIM(pos_masterfiles.UOM)), ''), CASE WHEN pos_masterfiles.id IS NOT NULL AND "
+                    . \App\Models\POSMasterfile::wastageTypeSql('pos_masterfiles.Category') . " = '" . \App\Models\POSMasterfile::FINISHED_GOOD_LABEL . "' THEN '"
+                    . \App\Models\POSMasterfile::ORDER_UNIT . "' END)) as uom"),
                 DB::raw('SUM(wastages.wastage_qty) as total_qty'),
                 DB::raw('SUM(wastages.wastage_qty * wastages.cost) as total_amount'),
                 DB::raw('COUNT(*) as record_count'),
@@ -239,7 +242,7 @@ class WastageReportController extends Controller
             if ($topLimit === 0 || count($months[$periodKey]['items']) < $topLimit) {
                 $months[$periodKey]['items'][] = [
                     'rank' => count($months[$periodKey]['items']) + 1,
-                    // Also the row's key on the page: Sub-Prep rows have no SAP id to tell them apart.
+                    // Also the row's key on the page: POS item rows have no SAP id to tell them apart.
                     'sap_masterfile_id' => $row->sap_masterfile_id ?? 'pos-' . $row->pos_masterfile_id,
                     'item_code' => $row->item_code ?: 'N/A',
                     'item_description' => $row->item_description ?: 'No description',
@@ -308,7 +311,7 @@ class WastageReportController extends Controller
                 $query->orderBy('wastages.created_at', 'desc');
             }
 
-            // The page reads each line's item as `sap_masterfile`; a Sub-Prep line gets its POS item there.
+            // The page reads each line's item as `sap_masterfile`; a Sub-Prep or finished good line gets its POS item there.
             $paginatedData = $query->paginate($filters['per_page'])->withQueryString()
                 ->through(fn (Wastage $wastage) => array_merge($wastage->toArray(), ['sap_masterfile' => $wastage->lineItem()]));
         }

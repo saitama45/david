@@ -95,9 +95,11 @@ not add computed or transaction columns here.
   timeliness used to compare `created_at` with itself and could never be late; old rows fall back to
   `created_at`.
 - `wastages.pos_masterfile_id` (nullable, FK to `pos_masterfiles`, no cascade; 2026-10-05) — set on a
-  Sub-Prep line, which then has **no** `sap_masterfile_id`. A line has one or the other.
+  Sub-Prep line or (since 2026-12-20) a finished good line, which then has **no** `sap_masterfile_id`.
+  A line has one or the other.
 - `pos_masterfiles.UOM` (nullable, 50; 2026-10-05) — free text, the unit a Sub-Prep's wastage
-  quantity is filed in. Nothing converts it: the BOM Qty is per one of it.
+  quantity is filed in. Nothing converts it: the BOM Qty is per one of it. A finished good has none
+  and is wasted by the `Order` (`POSMasterfile::wastageUnit()`).
 
 ## Migrations
 
