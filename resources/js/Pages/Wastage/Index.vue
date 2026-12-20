@@ -85,7 +85,7 @@ const filteredStats = computed(() => {
     { label: 'Total Records', value: stats.total ? stats.total : 0, color: 'text-blue-600' },
     { label: 'Pending', value: stats.pending ? stats.pending : 0, color: 'text-yellow-600' },
     { label: 'Approved L1', value: stats.approved_lvl1 ? stats.approved_lvl1 : 0, color: 'text-blue-600' },
-    { label: props.approvalConfig?.is_one_level_mode ? 'Approved' : 'Approved L2', value: stats.approved_lvl2 ? stats.approved_lvl2 : 0, color: 'text-green-600' },
+    { label: props.approvalConfig?.level1_is_final ? 'Approved' : 'Approved L2', value: stats.approved_lvl2 ? stats.approved_lvl2 : 0, color: 'text-green-600' },
     { label: 'Cancelled', value: stats.cancelled ? stats.cancelled : 0, color: 'text-red-600' }
   ]
 

@@ -1,10 +1,17 @@
 <script setup>
+import { computed } from "vue";
 import PrimeDialog from "primevue/dialog";
 import { AlertTriangle } from "lucide-vue-next";
 
 const visible = defineModel("visible", { type: Boolean, default: false });
 
-defineProps({
+const props = defineProps({
+    // "approve": an approver confirms. "save": the store confirms its own save, which posts the
+    // record at once while the entity's wastage needs no approval.
+    mode: {
+        type: String,
+        default: "approve",
+    },
     items: {
         type: Array,
         default: () => [],
@@ -22,6 +29,8 @@ defineProps({
 
 const emit = defineEmits(["confirm"]);
 
+const saving = computed(() => props.mode === "save");
+
 const formatQty = (value) => Number(value ?? 0).toLocaleString("en-PH", { maximumFractionDigits: 4 });
 </script>
 
@@ -29,7 +38,7 @@ const formatQty = (value) => Number(value ?? 0).toLocaleString("en-PH", { maximu
     <PrimeDialog
         v-model:visible="visible"
         modal
-        header="Approve with Negative Stock?"
+        :header="saving ? 'Save with Negative Stock?' : 'Approve with Negative Stock?'"
         :closable="!processing"
         :style="{ width: '46rem' }"
         :breakpoints="{ '960px': '80vw', '641px': '94vw' }"
@@ -41,7 +50,12 @@ const formatQty = (value) => Number(value ?? 0).toLocaleString("en-PH", { maximu
                     <p class="font-bold uppercase">
                         {{ items.length }} {{ items.length === 1 ? "item does" : "items do" }} not have enough stock on hand
                     </p>
-                    <p v-if="deductsStock">
+                    <p v-if="saving">
+                        Wastage needs no approval here, so saving this record deducts its stock at once. That will make
+                        the stock on hand (SOH) of {{ items.length === 1 ? "this item" : "these items" }} go
+                        <strong>negative</strong>.
+                    </p>
+                    <p v-else-if="deductsStock">
                         Approving this wastage will make the stock on hand (SOH) of
                         {{ items.length === 1 ? "this item" : "these items" }} go <strong>negative</strong>.
                     </p>
@@ -77,13 +91,16 @@ const formatQty = (value) => Number(value ?? 0).toLocaleString("en-PH", { maximu
                 </table>
             </div>
 
-            <p class="font-medium text-gray-900">Do you still want to approve this wastage?</p>
+            <p class="font-medium text-gray-900">
+                {{ saving ? "Do you still want to save this wastage record?" : "Do you still want to approve this wastage?" }}
+            </p>
         </div>
 
         <template #footer>
             <Button variant="outline" :disabled="processing" @click="visible = false">Cancel</Button>
             <Button class="bg-red-600 hover:bg-red-700" :disabled="processing" @click="emit('confirm')">
-                {{ processing ? "Approving..." : "Yes, approve with negative stock" }}
+                <template v-if="saving">{{ processing ? "Saving..." : "Yes, save with negative stock" }}</template>
+                <template v-else>{{ processing ? "Approving..." : "Yes, approve with negative stock" }}</template>
             </Button>
         </template>
     </PrimeDialog>

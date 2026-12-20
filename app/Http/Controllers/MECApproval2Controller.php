@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Services\MonthEndCountPostingService;
 use App\Http\Services\MonthEndCountRejectionService;
 use App\Models\MonthEndSchedule;
 use App\Models\MonthEndCountItem;
@@ -226,90 +227,15 @@ class MECApproval2Controller extends Controller
         }
         */
 
-        DB::beginTransaction();
         try {
-            StoreBranch::whereKey($branch->id)->lockForUpdate()->firstOrFail();
-            if (!$schedule->calculated_date) throw new \RuntimeException('Count schedule has no effective date.');
-            // Preserve the existing rule: stock is reset when final approval occurs.
-            $effectiveDate = Carbon::now()->toDateString();
-            $countItems = MonthEndCountItem::where('month_end_schedule_id', $schedule->id)
-                ->where('branch_id', $branch->id)
-                ->where('status', 'level1_approved')
-                ->with('sapMasterfile') // Eager load the original masterfile to get the ItemCode
-                ->lockForUpdate()->get();
+            // The posting itself is shared with the Level 1 and submit paths of entities that
+            // require fewer approvals (MonthEndCountPostingService).
+            app(MonthEndCountPostingService::class)->post($schedule, $branch, MonthEndCountPostingService::FROM_LEVEL2, (int) Auth::id());
 
-            if ($countItems->isEmpty()) throw new \RuntimeException('No items awaiting Level 2 approval.');
-            if ($countItems->contains(fn ($item) => $item->sapMasterfile === null)) throw new \RuntimeException('A counted item has no SAP masterfile.');
-
-            // Group items by the ItemCode of their related SAP Masterfile to aggregate quantities
-            $groupedItems = $countItems->filter(function ($item) {
-                return $item->sapMasterfile !== null;
-            })->groupBy('sapMasterfile.ItemCode');
-
-            // A counted Sub-Prep (prep mix) holds no stock: its contents go to the raw materials
-            // counted with it, after their own counts, and its row is brought to 0 (SubPrepCountStock).
-            $subPrepStock = app(\App\Services\SubPrepCountStock::class);
-            $subPrepPlan = $subPrepStock->plan($branch, $countItems);
-
-            foreach ($groupedItems as $itemCode => $items) {
-                if (in_array(strtoupper(trim((string) $itemCode)), $subPrepPlan['mix_codes'], true)) {
-                    continue;
-                }
-
-                // Stock lives on the item's SAP base-unit row; each counted unit converts into it.
-                $stockUnit = \App\Support\ItemStockUnit::forItem($itemCode, (int) $branch->entity_id);
-                $countsByRow = [];
-                foreach ($items as $item) {
-                    $target = $stockUnit->stockRowFor($item->uom);
-                    $factor = $stockUnit->factor($item->uom);
-                    if (!is_numeric($item->total_qty) || $item->total_qty < 0 || !$target || !$factor) {
-                        throw new \RuntimeException("Count units or quantities require reconciliation for {$itemCode}.");
-                    }
-                    $countsByRow[$target->id] ??= ['target' => $target, 'qty' => 0.0];
-                    $countsByRow[$target->id]['qty'] += (float) $item->total_qty * $factor;
-                }
-
-                $sameProductIds = \App\Models\SAPMasterfile::where('ItemCode', $itemCode)->pluck('id');
-                if (MonthEndCountItem::where('branch_id', $branch->id)->whereIn('sap_masterfile_id', $sameProductIds)
-                    ->where('status', 'level2_approved')->whereHas('schedule', fn ($q) => $q->whereDate('calculated_date', '>', $schedule->calculated_date->toDateString()))->exists()) {
-                    throw new \RuntimeException("A later count is already approved for {$itemCode}; reconcile the count sequence before approving an older period.");
-                }
-
-                $remarkText = 'Month End Count Approved for the month of '.Carbon::createFromDate($schedule->year, $schedule->month, 1)->format('F Y');
-                foreach ($countsByRow as $count) {
-                    $totalAggregatedQty = StockQuantity::normalize($count['qty']);
-                    app(\App\Services\MonthEndStockAdjustment::class)->post(
-                        (int) $count['target']->id, (int) $branch->id, $totalAggregatedQty, $effectiveDate,
-                        "{$remarkText}; counted {$totalAggregatedQty}; effective {$effectiveDate}||MEC_REF::{$schedule->id},{$branch->id}"
-                    );
-                }
-            }
-            $subPrepStock->post($subPrepPlan, $schedule, $branch, $effectiveDate);
-
-            // 5. After processing all groups, update the status of all original items.
-            foreach ($countItems as $item) {
-                $item->update([
-                    'status' => 'level2_approved',
-                    'level2_approved_by' => Auth::id(),
-                    'level2_approved_at' => Carbon::now(),
-                ]);
-            }
-
-            $pendingItems = MonthEndCountItem::where('month_end_schedule_id', $schedule->id)
-                ->whereIn('status', ['uploaded', 'pending_level1_approval', 'level1_approved'])
-                ->exists();
-
-            if (!$pendingItems) {
-                $schedule->status = 'level2_approved';
-                $schedule->save();
-            }
-
-            DB::commit();
             Cache::forget('user_notifications_v7_' . Auth::id());
             $this->clearMonthEndNotificationCaches($branch->id, ['approve month end count level 2', 'view month end count approvals level 2']);
             return redirect()->route('month-end-count-approvals-level2.index')->with('success', 'Level 2 approval completed and inventory updated.');
         } catch (Exception $e) {
-            DB::rollBack();
             \Log::error('Error during Level 2 approval: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
             return back()->withErrors(['error' => 'Error during Level 2 approval: ' . $e->getMessage()]);
         }

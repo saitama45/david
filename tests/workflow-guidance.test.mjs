@@ -24,6 +24,27 @@ test('one-level setup with no old Level 2 work does not suggest Level 2 approval
     assert.deepEqual(context.current, []);
     assert.match(context.message, /finishes at Level 1/);
 });
+test('no-approval wastage has no approval step, except for a record saved before the switch', () => {
+    const config = { required_levels: 0, no_approval: true, has_in_flight_level1_records: false, has_in_flight_level2_records: false };
+    assert.deepEqual(guidanceContext('Wastage/Create', { wastageApprovalConfig: config }).steps, ['wastage']);
+    const posted = guidanceContext('Wastage/Show', { wastage: { wastage_status: 'approved_lvl2', posted_without_approval: true }, wastageApprovalConfig: config });
+    assert.deepEqual(posted.steps, ['wastage']);
+    assert.match(posted.message, /posted when it was saved/);
+    const pending = guidanceContext('Wastage/Show', { wastage: { wastage_status: 'pending' }, wastageApprovalConfig: config });
+    assert.deepEqual(pending.steps, ['wastage', 'wastage_1']);
+    assert.deepEqual(pending.current, ['wastage_1']);
+    assert.match(guidanceContext('WastageApprovalLevel1/Index', { wastageApprovalConfig: config }).message, /require no approval/);
+    assert.equal(guidanceContext('Wastage/Index', { wastageApprovalConfig: config }).message, '');
+});
+test('MEC steps follow the entity approval levels and keep a level a count still waits at', () => {
+    const uploaded = [{ status: 'uploaded' }];
+    assert.deepEqual(guidanceContext('MonthEndCount/Review', { countItems: uploaded, mecApprovalConfig: { required_levels: 0 } }).steps, ['mec', 'mec_review']);
+    assert.deepEqual(guidanceContext('MonthEndCount/Review', { countItems: uploaded, mecApprovalConfig: { required_levels: 1 } }).steps, ['mec', 'mec_review', 'mec_1']);
+    assert.deepEqual(guidanceContext('MonthEndCount/Index', {}).steps, ['mec', 'mec_review', 'mec_1', 'mec_2']);
+    const waiting = guidanceContext('MonthEndCountApproval/Show', { countItems: [{ status: 'pending_level1_approval' }], mecApprovalConfig: { required_levels: 0 } });
+    assert.deepEqual(waiting.steps, ['mec', 'mec_review', 'mec_1']);
+    assert.deepEqual(waiting.current, ['mec_1']);
+});
 test('uploaded MEC is not yet submitted and mixed items retain both handoffs', () => {
     assert.deepEqual(guidanceContext('MonthEndCount/Review', { countItems: [{ status: 'uploaded' }] }).current, ['mec_review']);
     assert.deepEqual(guidanceContext('MonthEndCountApproval/Show', { countItems: [{ status: 'pending_level1_approval' }, { status: 'level1_approved' }] }).current, ['mec_1', 'mec_2']);

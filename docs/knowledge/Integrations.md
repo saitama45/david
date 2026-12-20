@@ -79,7 +79,8 @@ tests swap `mailer()` for the `array` mailer (`EmailNotificationsTest`).
 
 The **wastage approved email** (2026-11-23, asked for TC: Kim is told when Cali approves): switch
 `notification_mail.wastage_approval_enabled`. `WastageService::finalizeWastageApproval()`, the one path every
-final approval takes (Level 1 in one-level mode, Level 2 otherwise), dispatches `SendWastageApprovedEmail`
+final approval takes (Level 1 in one-level mode, Level 2 otherwise, and the store's own save where the
+entity runs wastage with no approval: the email then says the record was posted when saved), dispatches `SendWastageApprovedEmail`
 after the response; the job re-reads the lines still `approved_lvl2` (an approval rolled back sends nothing)
 inside `EntityContext::runAs()` of the store's entity, and `WastageApprovedMail` (view `emails.wastage-approved`)
 goes to the store's `store_branches.wastage_approval_email` **only** (several addresses, comma / semicolon;

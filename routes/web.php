@@ -986,6 +986,8 @@ Route::middleware('auth')
             Route::middleware('permission:create wastage record')->group(function () {
                 Route::get('/create', 'create')->name('create');
                 Route::post('/', 'store')->name('store');
+                // What a save would do to stock, asked first while the entity's wastage needs no approval
+                Route::post('/stock-check', 'stockCheck')->name('stock-check');
                 Route::get('/items/search', 'getAvailableItems')->name('items.search');
                 // "No Wastage for the Day" for a store and date
                 Route::post('/no-wastage-day', [\App\Http\Controllers\NoWastageDayController::class, 'store'])->name('no-wastage.store');

@@ -17,6 +17,9 @@ class MonthEndCountSettingsService
 {
     public const TZ = 'Asia/Manila';
 
+    /** 0: the store's submit posts the count. 1: Level 1 is final. 2: Level 1, then Level 2. */
+    public const APPROVAL_LEVELS = [0, 1, 2];
+
     /**
      * Effective settings for the active entity (DB row merged over defaults).
      */
@@ -58,7 +61,58 @@ class MonthEndCountSettingsService
                 ? Carbon::parse($row->upload_cutoff_time)->format('H:i:s')
                 : $defaults['upload_cutoff_time'],
             'incident_report_required' => (bool) ($row->incident_report_required ?? $defaults['incident_report_required']),
+            'approval_levels' => in_array((int) ($row->approval_levels ?? -1), self::APPROVAL_LEVELS, true)
+                ? (int) $row->approval_levels
+                : $defaults['approval_levels'],
         ]);
+    }
+
+    /**
+     * How many approvals an entity's count passes before it is posted to stock (0, 1 or 2).
+     * Ask it with the store's entity where one is at hand: a count is posted by its store's rule.
+     */
+    public function approvalLevels(?int $entityId = null): int
+    {
+        return $entityId ? $this->forEntity($entityId)['approval_levels'] : $this->current()['approval_levels'];
+    }
+
+    /**
+     * What the sidebar and the guidance panel need: the levels, and whether each approval page
+     * still has something to show. A count submitted before the levels were lowered stays with
+     * the level it waits at, so that page stays while such a count exists.
+     */
+    public function approvalConfig(): array
+    {
+        $levels = $this->approvalLevels();
+        $waiting = fn (string $status) => \App\Models\MonthEndCountItem::where('status', $status)->exists();
+
+        return [
+            'required_levels' => $levels,
+            'show_level1' => $levels >= 1 || $waiting('pending_level1_approval'),
+            'show_level2' => $levels === 2 || $waiting('level1_approved'),
+        ];
+    }
+
+    /**
+     * The guidance panel's wording for the count's steps under the entity's approval levels.
+     * Two levels is the wording in config/workflow_guidance.php, so nothing is replaced then.
+     */
+    public function guidanceDefinitions(): array
+    {
+        return match ($this->approvalLevels()) {
+            0 => [
+                'mec' => ['label' => 'Upload and submit month end count', 'rule' => 'Download the branch template, enter the physical count, upload, then review and submit. Uploading alone does not submit the count. Approval is switched off in the Month End Count configuration, so submitting posts the count: stock is set to what was counted and the dates of the period close. The displayed opening date, cutoff and any branch reopening determine when uploads are allowed.'],
+                'mec_review' => ['label' => 'Review count and submit', 'rule' => 'The count is uploaded but has not yet been submitted. Review the quantities carefully, then submit. No approval follows: submitting posts the count to stock and it can no longer be changed.'],
+                'mec_1' => ['label' => 'Review month end count Level 1 (final approval)', 'rule' => 'This count was submitted before approval was switched off. Level 1 is its final approval: approving posts the count to stock. New counts are posted when the store submits them.'],
+                'mec_2' => ['rule' => 'This count reached Level 2 before the approval setup changed. Complete its Level 2 final approval. New counts are posted when the store submits them.'],
+            ],
+            1 => [
+                'mec_review' => ['rule' => 'The count is uploaded but has not yet been submitted. Review the quantities and submit for Level 1 final approval.'],
+                'mec_1' => ['label' => 'Review month end count Level 1 (final approval)', 'rule' => 'Review the submitted branch quantities. Level 1 is the final approval under the current Month End Count configuration: approving posts the count to stock.'],
+                'mec_2' => ['rule' => 'This count reached Level 2 before the approval setup changed. Complete its Level 2 final approval. New and pending counts now finish at Level 1.'],
+            ],
+            default => [],
+        };
     }
 
     /**

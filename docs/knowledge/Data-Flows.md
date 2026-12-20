@@ -297,6 +297,51 @@ too. Now:
   `received` row. It cuts across the status tabs and is not part of the ALL count. Each listed order
   carries `unposted_receipts_count`, which the list shows as a "For Final Receive All" marker.
 
+## Wastage and Month End Count approval levels
+
+Both modules take **0, 1 or 2 approval levels, saved per entity** (2026-12-21; Rachelle asked to switch
+approval off for TC only). 2 is the default and what every entity had before. 0 means the store's own
+action is the final step and nobody reviews it.
+
+| | Wastage | Month End Count |
+|---|---|---|
+| Where it is set | `/wastage-settings`, "Required approval levels" (`manage wastage settings`) | `/month-end-schedules` > Configuration > Approval (`manage month end count settings`) |
+| Stored | `settings` key `wastage.approval_required_levels.entity_<id>` | `month_end_count_settings.approval_levels` |
+| Read with | `WastageApprovalSettingsService::requiredLevels()` / `postsOnSave()` / `level1IsFinal()` | `MonthEndCountSettingsService::approvalLevels()` |
+| Shared to pages as | `wastageApprovalConfig` | `mecApprovalConfig` |
+| Level 0 | Save Wastage Record posts the record | Submit Count posts the count |
+| Level 1 | Level 1 approval is final | Level 1 approval is final |
+
+- **Per entity, with a fallback.** Wastage's levels and Negative Stock on Approval were one bare `settings`
+  key shared by every entity. They are now read from `<key>.entity_<id>` and fall back to the bare key
+  (then the default), so an entity changes only when someone saves the page while working in it. Never
+  write the bare key again.
+- **The final state is unchanged.** A wastage record is final as `approved_lvl2` and a count as
+  `level2_approved`, whatever number of levels produced it, so every report, the closed dates and the
+  email keep reading one status. A wastage record posted with no approval carries
+  `wastages.posted_without_approval` and a NULL `approved_level2_by`; a count posted from submit has
+  `level1_approved_by` NULL and the submitting user in `level2_approved_by`.
+- **One posting path per module.** Wastage: `WastageService::finalizeWastageApproval()`, reached at level 0
+  through `postWithoutApproval()`, in the transaction that created the records. Month End Count:
+  `MonthEndCountPostingService::post($schedule, $branch, $fromStatus, $userId)`, called by Level 2
+  (`FROM_LEVEL2`), by Level 1 when it is final (`FROM_LEVEL1`) and by `submitForApproval()` at level 0
+  (`FROM_SUBMIT`). Never post stock for either module any other way.
+- **Wastage save at level 0.** The page asks `wastage.stock-check` (JSON) first, before any photo is
+  sent: `blocked` refuses the save, `negative` opens "Save with Negative Stock?" and the save then
+  carries `confirm_negative_stock`. `WastageController::store()` repeats the check before the Drive
+  uploads (`saveStockCheck()` over `draftLines()`, unsaved models) and again inside the transaction, so
+  stock that dropped in between refuses the save and stores nothing. The user must be assigned to the
+  store (`abortUnlessOwnStore()`).
+- **Lowering the levels strands nothing.** A record or count already waiting is finished at the level
+  it waits at: Level 1 is final when the entity's levels are 1 **or 0**, and Level 2 still decides what
+  already passed Level 1. `show_level1` / `show_level2` in both configs are true while that level is
+  required **or something waits there**; the sidebar links, their badges and the guidance panel follow
+  them, so an approval page disappears only once it is empty.
+- **Not recorded:** `Setting` and `MonthEndCountSetting` are not audited, so who changed a level is not
+  kept. Auditing `Setting` would copy the notification mailbox password into `audits`.
+- A database that has not run the two migrations yet still reads: a missing `approval_levels` is 2 and a
+  missing `posted_without_approval` is false. Only saving a level or posting with no approval needs them.
+
 ## Interco receiving and sender confirmation
 
 Since 2026-10-16 (`IntercoReceivingService`):

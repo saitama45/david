@@ -213,7 +213,7 @@ class WastageApprovalLevel1Controller extends Controller
         return Inertia::render('WastageApprovalLevel1/Show', [
             'wastage' => $wastageData,
             'negative_stock_items' => $negativeStockItems,
-            'deducts_stock_on_approval' => $this->approvalSettings->isOneLevelMode(),
+            'deducts_stock_on_approval' => $this->approvalSettings->level1IsFinal(),
             'permissions' => [
                 'can_approve' => $user->hasPermissionTo('approve wastage level 1'),
                 'can_edit' => $user->hasPermissionTo('edit wastage approval level 1'),
@@ -274,7 +274,8 @@ class WastageApprovalLevel1Controller extends Controller
                 return redirect()->back()->with($stockProblem);
             }
 
-            if ($this->approvalSettings->isOneLevelMode()) {
+            // Final at Level 1: one level required, or none and this record was saved before the switch.
+            if ($this->approvalSettings->level1IsFinal()) {
                 \DB::beginTransaction();
 
                 foreach ($relatedWastages as $relatedWastage) {

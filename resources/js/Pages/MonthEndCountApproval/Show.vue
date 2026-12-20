@@ -14,6 +14,8 @@ const props = defineProps({
     canEditItems: { type: Boolean, required: true },
     canApproveLevel1: { type: Boolean, required: true },
     canApproveLevel2: { type: Boolean, required: true },
+    // No Level 2 follows for this store's entity: approving here posts the count to stock.
+    level1IsFinal: { type: Boolean, default: false },
 });
 
 const confirm = useConfirm();
@@ -120,14 +122,16 @@ const saveItemEdit = (item) => {
 
 const approve = () => {
     confirm.require({
-        message: 'Are you sure you want to approve this count?',
-        header: 'Confirm Approval',
+        message: props.level1IsFinal
+            ? 'Level 1 is the final approval for this count. Approving posts it at once: the stock of the store is set to what was counted and the dates of the period close. Approve it?'
+            : 'Are you sure you want to approve this count?',
+        header: props.level1IsFinal ? 'Confirm Final Approval' : 'Confirm Approval',
         icon: 'pi pi-check-circle',
         rejectClass: 'p-button-danger',
         accept: () => {
             router.post(route('month-end-count-approvals.approve-level1', { schedule_id: props.schedule.id, branch_id: props.branch.id }), {}, {
                 onSuccess: () => {
-                    toast.add({ severity: 'success', summary: 'Approved', detail: 'Count has been approved.', life: 3000 });
+                    toast.add({ severity: 'success', summary: 'Approved', detail: props.level1IsFinal ? 'Count has been approved and posted. Inventory updated.' : 'Count has been approved.', life: 3000 });
                 },
                 onError: (errors) => {
                     const errorMsg = Object.values(errors)[0] || 'An unknown error occurred.';

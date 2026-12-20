@@ -27,6 +27,13 @@ class WorkflowGuidanceAccessTest extends TestCase
             $t->string('type');
             $t->timestamps();
         });
+        // The catalog words the count's steps by the entity's approval levels.
+        Schema::create('month_end_count_settings', function (Blueprint $t) {
+            $t->id();
+            $t->integer('entity_id');
+            $t->integer('approval_levels')->default(2);
+            $t->timestamps();
+        });
         foreach (['roles', 'permissions'] as $table) {
             Schema::create($table, function (Blueprint $t) {
                 $t->id();
@@ -129,6 +136,38 @@ class WorkflowGuidanceAccessTest extends TestCase
         $this->assertSame('Review wastage Level 1', $catalog['wastage_1']['label']);
         $this->assertStringContainsString('goes to Level 2', $catalog['wastage_1']['rule']);
         $this->assertStringContainsString('Level 2 final approval', $catalog['wastage_2']['rule']);
+
+        // No approval: saving posts the record, and Level 1 is only for records saved before.
+        $settings->setRequiredLevels(0);
+        $catalog = (new WorkflowGuidanceService)->catalog($viewer);
+        $this->assertStringContainsString('saving posts the record at once', $catalog['wastage']['rule']);
+        $this->assertStringContainsString('saved before approval was switched off', $catalog['wastage_1']['rule']);
+    }
+
+    public function test_guidance_follows_the_saved_month_end_count_approval_levels(): void
+    {
+        $viewer = User::findOrFail(1);
+
+        // Nothing saved: the two levels of before, in the wording of the config file.
+        $catalog = (new WorkflowGuidanceService)->catalog($viewer);
+        $this->assertSame(config('workflow_guidance.mec_1.rule'), $catalog['mec_1']['rule']);
+        $this->assertSame(config('workflow_guidance.mec_review.label'), $catalog['mec_review']['label']);
+
+        DB::table('month_end_count_settings')->insert(['entity_id' => 1, 'approval_levels' => 1]);
+        $catalog = (new WorkflowGuidanceService)->catalog($viewer);
+        $this->assertSame('Review month end count Level 1 (final approval)', $catalog['mec_1']['label']);
+        $this->assertStringContainsString('approving posts the count to stock', $catalog['mec_1']['rule']);
+
+        DB::table('month_end_count_settings')->where('entity_id', 1)->update(['approval_levels' => 0]);
+        $catalog = (new WorkflowGuidanceService)->catalog($viewer);
+        $this->assertSame('Review count and submit', $catalog['mec_review']['label']);
+        $this->assertStringContainsString('No approval follows', $catalog['mec_review']['rule']);
+        // The step keeps its route and permissions: only the wording is replaced.
+        $this->assertSame('month-end-count-approvals.index', $catalog['mec_1']['route']);
+
+        // Another entity's levels are not this one's.
+        DB::table('month_end_count_settings')->where('entity_id', 1)->update(['entity_id' => 2]);
+        $this->assertSame(config('workflow_guidance.mec_1.rule'), (new WorkflowGuidanceService)->catalog($viewer)['mec_1']['rule']);
     }
 
     public function test_responsibility_displays_only_non_admin_roles_without_user_names(): void

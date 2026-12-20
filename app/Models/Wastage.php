@@ -36,6 +36,8 @@ class Wastage extends Model implements Auditable
         'approved_level2_date',
         'cancelled_by',
         'cancelled_date',
+        // Posted as the store saved it, while its entity's Wastage Settings required no approval.
+        'posted_without_approval',
     ];
 
     protected $casts = [
@@ -45,6 +47,7 @@ class Wastage extends Model implements Auditable
         'cost' => 'decimal:2',
         'wastage_date' => 'date:Y-m-d',
         'wastage_status' => WastageStatus::class,
+        'posted_without_approval' => 'boolean',
         'created_by' => 'integer',
         'updated_by' => 'integer',
         'created_at' => 'datetime',

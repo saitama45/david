@@ -46,7 +46,11 @@ class WorkflowGuidanceService
             ->get();
 
         $catalog = [];
-        $definitions = array_replace_recursive(config('workflow_guidance'), app(WastageApprovalSettingsService::class)->guidanceDefinitions());
+        $definitions = array_replace_recursive(
+            config('workflow_guidance'),
+            app(WastageApprovalSettingsService::class)->guidanceDefinitions(),
+            app(MonthEndCountSettingsService::class)->guidanceDefinitions(),
+        );
         foreach ($definitions as $key => $definition) {
             $required = array_unique([$definition['view'], ...$definition['permissions']]);
             $candidates = $people->filter(fn (User $person) => $person->hasAllPermissions($required));

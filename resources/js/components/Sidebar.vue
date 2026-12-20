@@ -67,7 +67,12 @@ const hasAccess = (access) => {
 // Sidebar Management overrides
 const sidebarSettings = computed(() => usePage().props.sidebarSettings || {});
 const wastageApprovalConfig = computed(() => usePage().props.wastageApprovalConfig || {});
+// An approval page is hidden while the entity does not require that level and nothing waits at it.
+const canShowWastageLevel1 = computed(() => wastageApprovalConfig.value.show_level1 !== false);
 const canShowWastageLevel2 = computed(() => wastageApprovalConfig.value.show_level2 !== false);
+const mecApprovalConfig = computed(() => usePage().props.mecApprovalConfig || {});
+const canShowMecLevel1 = computed(() => mecApprovalConfig.value.show_level1 !== false);
+const canShowMecLevel2 = computed(() => mecApprovalConfig.value.show_level2 !== false);
 
 // Hidden from the sidebar for now; the pages stay reachable by URL.
 const showMyActionsLink = false;
@@ -235,24 +240,24 @@ const canViewInventoryGroup = computed(() =>
     hasAccess("view stock management") ||
     hasAccess("view soh adjustment") ||
     hasAccess("view wastage record") ||
-    hasAccess("view wastage approval level 1") ||
+    (canShowWastageLevel1.value && hasAccess("view wastage approval level 1")) ||
     (canShowWastageLevel2.value && hasAccess("view wastage approval level 2")) ||
     hasAccess("perform month end count") ||
-    hasAccess("view month end count approvals") ||
-    hasAccess("view month end count approvals level 2") ||
+    (canShowMecLevel1.value && hasAccess("view month end count approvals")) ||
+    (canShowMecLevel2.value && hasAccess("view month end count approvals level 2")) ||
     hasAccess("view low on stocks")
 );
 
 const canViewWastageSubgroup = computed(() =>
     hasAccess("view wastage record") ||
-    hasAccess("view wastage approval level 1") ||
+    (canShowWastageLevel1.value && hasAccess("view wastage approval level 1")) ||
     (canShowWastageLevel2.value && hasAccess("view wastage approval level 2"))
 );
 
 const canViewMECSubgroup = computed(() =>
     hasAccess("perform month end count") ||
-    hasAccess("view month end count approvals") ||
-    hasAccess("view month end count approvals level 2")
+    (canShowMecLevel1.value && hasAccess("view month end count approvals")) ||
+    (canShowMecLevel2.value && hasAccess("view month end count approvals level 2"))
 );
 
 const canViewBOMGroup = computed(() =>
@@ -333,10 +338,10 @@ const moduleBadges = computed(() => ({
     dtsMassCommits: shownCount((hasAccess('view dts mass orders') || hasAccess('view cs dts mass commit')) && isMenuActive('ordering.dts-mass'), 'csDtsMassCommitsCount'),
     intercoApproval: shownCount(hasAccess('view interco approvals') && isMenuActive('ordering.stock-transfer.interco-approval'), 'intercoApprovalCount'),
     storeCommits: shownCount(hasAccess('view store commits') && isMenuActive('ordering.stock-transfer.store-commits'), 'storeCommitsCount'),
-    wastageLevel1: shownCount(hasAccess('view wastage approval level 1') && isMenuActive('inventory.wastage.approval-level1'), 'wastageLvl1Count'),
+    wastageLevel1: shownCount(canShowWastageLevel1.value && hasAccess('view wastage approval level 1') && isMenuActive('inventory.wastage.approval-level1'), 'wastageLvl1Count'),
     wastageLevel2: shownCount(canShowWastageLevel2.value && hasAccess('view wastage approval level 2') && isMenuActive('inventory.wastage.approval-level2'), 'wastageLvl2Count'),
-    mecLevel1: shownCount(hasAccess('view month end count approvals') && isMenuActive('inventory.mec.approval-level1'), 'monthEndLvl1Count'),
-    mecLevel2: shownCount(hasAccess('view month end count approvals level 2') && isMenuActive('inventory.mec.approval-level2'), 'monthEndLvl2Count'),
+    mecLevel1: shownCount(canShowMecLevel1.value && hasAccess('view month end count approvals') && isMenuActive('inventory.mec.approval-level1'), 'monthEndLvl1Count'),
+    mecLevel2: shownCount(canShowMecLevel2.value && hasAccess('view month end count approvals level 2') && isMenuActive('inventory.mec.approval-level2'), 'monthEndLvl2Count'),
 }));
 const moduleBadgeTitles = {
     massOrdersApproval: "mass order(s) of this month waiting for your approval",
@@ -980,7 +985,7 @@ watchEffect(() => {
                         </div>
                         <div :style="{ order: getMenuOrder('inventory.wastage.approval-level1') }" class="w-full">
                         <NavLink
-                            v-if="hasAccess('view wastage approval level 1') && isMenuActive('inventory.wastage.approval-level1')"
+                            v-if="canShowWastageLevel1 && hasAccess('view wastage approval level 1') && isMenuActive('inventory.wastage.approval-level1')"
                             href="/wastage-approval-level1"
                             :badge="moduleBadges.wastageLevel1"
                             :badge-title="badgeTitle('wastageLevel1')"
@@ -1037,7 +1042,7 @@ watchEffect(() => {
                         </div>
                         <div :style="{ order: getMenuOrder('inventory.mec.approval-level1') }" class="w-full">
                         <NavLink
-                            v-if="hasAccess('view month end count approvals') && isMenuActive('inventory.mec.approval-level1')"
+                            v-if="canShowMecLevel1 && hasAccess('view month end count approvals') && isMenuActive('inventory.mec.approval-level1')"
                             href="/month-end-count-approvals"
                             :badge="moduleBadges.mecLevel1"
                             :badge-title="badgeTitle('mecLevel1')"
@@ -1049,7 +1054,7 @@ watchEffect(() => {
                         </div>
                         <div :style="{ order: getMenuOrder('inventory.mec.approval-level2') }" class="w-full">
                         <NavLink
-                            v-if="hasAccess('view month end count approvals level 2') && isMenuActive('inventory.mec.approval-level2')"
+                            v-if="canShowMecLevel2 && hasAccess('view month end count approvals level 2') && isMenuActive('inventory.mec.approval-level2')"
                             href="/month-end-count-approvals-level2"
                             :badge="moduleBadges.mecLevel2"
                             :badge-title="badgeTitle('mecLevel2')"

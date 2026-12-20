@@ -37,7 +37,15 @@ const settingsForm = useForm({
     // <input type="time"> expects HH:mm; the backend stores/returns HH:mm:ss.
     upload_cutoff_time: (props.settings.upload_cutoff_time || '23:59:00').slice(0, 5),
     incident_report_required: props.settings.incident_report_required,
+    approval_levels: Number(props.settings.approval_levels ?? 2),
 });
+
+// How many approvals a count passes before it is posted to stock
+const approvalLevelOptions = [
+    { value: 2, label: '2 levels', description: 'Level 1 reviews the count, then Level 2 gives the final approval, which posts it to stock.' },
+    { value: 1, label: '1 level', description: 'Level 1 is the final approval: approving posts the count to stock.' },
+    { value: 0, label: 'No approval', description: 'The count is posted to stock when the store submits it. Nobody reviews it.' },
+];
 
 const saveSettings = () => {
     settingsForm.put(route('month-end-schedules.settings.update'), {
@@ -530,6 +538,44 @@ const getStatusColor = (status) => {
                     </p>
                     <p v-else class="mt-2 text-sm text-gray-500">Off: no Incident Report is asked for, and nothing waits on one. Reports already filed stay available in Store Progress.</p>
                     <InputError :message="settingsForm.errors.incident_report_required" class="mt-1" />
+                </div>
+
+                <!-- Approval -->
+                <div class="bg-white rounded-lg shadow-sm p-6">
+                    <h3 class="text-lg font-semibold text-gray-800">Approval</h3>
+                    <p class="text-sm text-gray-500 mt-1">
+                        How many approvals a submitted count passes before it is posted to stock. Saved for the entity you are working in only.
+                    </p>
+                    <div role="radiogroup" aria-label="Month end count approval levels" class="mt-4 grid gap-3 sm:grid-cols-3">
+                        <label
+                            v-for="option in approvalLevelOptions"
+                            :key="option.value"
+                            class="flex cursor-pointer gap-3 rounded-lg border-2 p-4 transition-colors"
+                            :class="settingsForm.approval_levels === option.value
+                                ? (option.value === 0 ? 'border-amber-500 bg-amber-50' : 'border-indigo-500 bg-indigo-50')
+                                : 'border-gray-200 hover:border-gray-300'"
+                        >
+                            <input
+                                type="radio"
+                                name="approval_levels"
+                                :value="option.value"
+                                v-model="settingsForm.approval_levels"
+                                :data-testid="`mec-approval-levels-${option.value}`"
+                                class="mt-1 h-4 w-4 border-gray-300 text-indigo-600 focus:ring-indigo-500"
+                            />
+                            <span>
+                                <span class="block text-sm font-semibold text-gray-800">{{ option.label }}</span>
+                                <span class="mt-1 block text-sm text-gray-600">{{ option.description }}</span>
+                            </span>
+                        </label>
+                    </div>
+                    <p v-if="settingsForm.approval_levels === 0" class="mt-3 rounded-md border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        <strong>Approval is off.</strong> Submitting a count sets the store's stock to what was counted and closes the dates of that period at once. A submitted count cannot be rejected or changed; a mistake is corrected in stock (SOH Adjustment or the next count).
+                    </p>
+                    <p v-if="settingsForm.approval_levels < 2" class="mt-2 text-sm text-gray-500">
+                        A count already waiting for an approval stays with that approver and is finished there.
+                    </p>
+                    <InputError :message="settingsForm.errors.approval_levels" class="mt-1" />
                 </div>
 
                 <div class="flex justify-end">

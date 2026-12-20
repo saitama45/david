@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Services\InventoryMovementService;
 use App\Http\Services\MonthEndCountIncidentReportService;
+use App\Http\Services\MonthEndCountPostingService;
 use App\Http\Services\MonthEndCountReadinessService;
 use App\Http\Services\MonthEndCountSettingsService;
 use App\Http\Services\RuleExceptionService;
@@ -715,6 +716,8 @@ class MonthEndCountController extends Controller
             // Until the store submits it for Level 1, the count can be replaced by a new file.
             'canReupload' => Auth::user()->can('upload month end count transaction')
                 && $countItems->every(fn ($item) => $item->status === 'uploaded'),
+            // 0: submitting posts the count to stock, with no approval after it.
+            'approvalLevels' => $this->settingsService->approvalLevels((int) $branch->entity_id),
         ]);
     }
 
@@ -741,6 +744,10 @@ class MonthEndCountController extends Controller
             return back()->withErrors(['error' => 'This count has no quantities: every Bulk Qty and Loose Qty is 0. Re-upload the count sheet with the quantities counted, or enter them here, before submitting it.']);
         }
 
+        // Month End Count configuration of the store's entity: with no approval, this submit is the
+        // count's final step and posts it to stock.
+        $postsOnSubmit = $this->settingsService->approvalLevels((int) $branch->entity_id) === 0;
+
         DB::beginTransaction();
         try {
             foreach ($itemsToApprove as $item) {
@@ -755,14 +762,23 @@ class MonthEndCountController extends Controller
                     $item->total_qty = $bulkQty + $looseQty;
                 }
 
-                $item->status = 'pending_level1_approval';
+                if (! $postsOnSubmit) {
+                    $item->status = 'pending_level1_approval';
+                }
                 $item->save();
             }
+
+            if ($postsOnSubmit) {
+                app(MonthEndCountPostingService::class)->post($schedule, $branch, MonthEndCountPostingService::FROM_SUBMIT, (int) $user->id);
+            }
+
             DB::commit();
             Cache::forget('user_notifications_v7_'.Auth::id());
             $this->clearMonthEndNotificationCachesForBranch($branch->id);
 
-            return redirect()->route('month-end-count.index')->with('success', 'Count submitted for Level 1 approval.');
+            return redirect()->route('month-end-count.index')->with('success', $postsOnSubmit
+                ? 'Count submitted and posted. Inventory updated. No approval is required.'
+                : 'Count submitted for Level 1 approval.');
         } catch (Exception $e) {
             DB::rollBack();
             Log::error('MonthEndCountController@submitForApproval: Error submitting items for approval.', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);

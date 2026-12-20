@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Services\MonthEndCountPostingService;
 use App\Http\Services\MonthEndCountRejectionService;
+use App\Http\Services\MonthEndCountSettingsService;
 use App\Models\MonthEndSchedule;
 use App\Models\MonthEndCountItem;
 use App\Models\MonthEndCountRejection;
@@ -149,6 +151,8 @@ class MonthEndCountApprovalController extends Controller
             'countItems' => $countItems,
             'rejection' => $rejection?->toNotice(),
             'canApproveLevel1' => Auth::user()->can('approve month end count level 1'),
+            // Approving at Level 1 posts the count: the page says so before the approver confirms.
+            'level1IsFinal' => $this->level1IsFinal($branch),
             'canApproveLevel2' => Auth::user()->can('approve month end count level 2'),
             'canEditItems' => Auth::user()->can('edit month end count approval items'),
         ]);
@@ -205,6 +209,22 @@ class MonthEndCountApprovalController extends Controller
 
         if (!Auth::user()->can('approve month end count level 1')) {
             abort(403, 'You do not have permission to approve at Level 1.');
+        }
+
+        // Level 1 is the final approval when the store's entity requires one level, or none and
+        // this count was submitted before approval was switched off: it posts the count to stock.
+        if ($this->level1IsFinal($branch)) {
+            try {
+                app(MonthEndCountPostingService::class)->post($schedule, $branch, MonthEndCountPostingService::FROM_LEVEL1, (int) Auth::id());
+            } catch (Exception $e) {
+                Log::error('Error during Level 1 final approval: ' . $e->getMessage(), ['trace' => $e->getTraceAsString()]);
+                return back()->withErrors(['error' => 'Error during Level 1 approval: ' . $e->getMessage()]);
+            }
+
+            Cache::forget('user_notifications_v7_' . Auth::id());
+            $this->clearMonthEndNotificationCaches($branch->id, ['approve month end count level 1', 'approve month end count level 2', 'view month end count approvals', 'view month end count approvals level 2']);
+
+            return redirect()->route('month-end-count-approvals.index')->with('success', 'Level 1 approval completed and inventory updated. Level 1 is the final approval.');
         }
 
         DB::beginTransaction();
@@ -282,6 +302,12 @@ class MonthEndCountApprovalController extends Controller
             $branch->name,
             $until->format('M j, Y g:i A')
         ));
+    }
+
+    /** Whether nothing follows Level 1 for this store: its entity requires fewer than two approvals. */
+    private function level1IsFinal(StoreBranch $branch): bool
+    {
+        return app(MonthEndCountSettingsService::class)->approvalLevels((int) $branch->entity_id) <= 1;
     }
 
     private function clearMonthEndNotificationCaches(int $branchId, array $permissions): void

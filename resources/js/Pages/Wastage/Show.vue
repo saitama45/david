@@ -415,6 +415,19 @@ const formatQty = (qty) => {
               </div>
             </div>
 
+            <!-- Posted as the store saved it: approval was switched off for the entity -->
+            <div v-if="wastage.posted_without_approval" class="flex items-center gap-3">
+              <div class="w-8 h-8 bg-amber-100 rounded-full flex items-center justify-center">
+                <CheckCircle class="w-4 h-4 text-amber-600" />
+              </div>
+              <div>
+                <div class="font-medium">Posted when saved</div>
+                <div class="text-sm text-gray-500">
+                  No approval was required. Stock deducted on {{ formatDateTime(wastage.approved_level2_date) }}
+                </div>
+              </div>
+            </div>
+
             <!-- Level 2 Approval -->
             <div v-if="wastage.approver2" class="flex items-center gap-3">
               <div class="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">

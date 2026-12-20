@@ -26,6 +26,7 @@ class MonthEndCountSetting extends Model
         'upload_cutoff_unit',
         'upload_cutoff_time',
         'incident_report_required',
+        'approval_levels',
     ];
 
     protected $casts = [
@@ -35,6 +36,7 @@ class MonthEndCountSetting extends Model
         'upload_cutoff_enabled' => 'boolean',
         'upload_cutoff_days' => 'integer',
         'incident_report_required' => 'boolean',
+        'approval_levels' => 'integer',
     ];
 
     /**
@@ -55,6 +57,9 @@ class MonthEndCountSetting extends Model
             'upload_cutoff_time' => '23:59:00',
             // Stores explain what they still had pending after the count date (on by default).
             'incident_report_required' => true,
+            // Approvals a count passes before it is posted to stock: 2 (Level 1, then Level 2),
+            // 1 (Level 1 is final) or 0 (the store's submit posts it).
+            'approval_levels' => 2,
         ];
     }
 

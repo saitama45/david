@@ -13,7 +13,11 @@ const props = defineProps({
     canEditItems: { type: Boolean, required: true },
     // The count is still 'uploaded' (not submitted) and the user may upload counts.
     canReupload: { type: Boolean, default: false },
+    // Approvals the entity requires for a count. 0: submitting posts it to stock, with no approval.
+    approvalLevels: { type: Number, default: 2 },
 });
+
+const postsOnSubmit = computed(() => props.approvalLevels === 0);
 
 const confirm = useConfirm();
 const { toast } = useToast();
@@ -115,14 +119,16 @@ const saveItemEdit = (item) => {
 
 const submitForApproval = () => {
     confirm.require({
-        message: 'Are you sure you want to submit this count for Level 1 approval? You will no longer be able to edit it.',
-        header: 'Confirm Submission',
+        message: postsOnSubmit.value
+            ? 'Month end count needs no approval here. Submitting posts this count at once: the stock of the store is set to what was counted and the dates of the period close. It can no longer be changed. Submit it?'
+            : 'Are you sure you want to submit this count for Level 1 approval? You will no longer be able to edit it.',
+        header: postsOnSubmit.value ? 'Submit and Post Count' : 'Confirm Submission',
         icon: 'pi pi-exclamation-triangle',
         rejectClass: 'p-button-danger',
         accept: () => {
             router.post(route('month-end-count.submit-for-approval', { schedule: props.schedule.id, branch: props.branch.id }), {}, {
                 onSuccess: () => {
-                    toast.add({ severity: 'success', summary: 'Success', detail: 'Count submitted for Level 1 approval.', life: 3000 });
+                    toast.add({ severity: 'success', summary: 'Success', detail: postsOnSubmit.value ? 'Count submitted and posted. Inventory updated.' : 'Count submitted for Level 1 approval.', life: 3000 });
                 },
                 onError: (errors) => {
                     const errorMsg = Object.values(errors)[0] || 'An unknown error occurred.';
@@ -214,7 +220,7 @@ const submitReupload = () => {
                     <Upload class="h-4 w-4 mr-2" /> Re-upload Count
                 </Button>
                 <Button v-if="hasPendingItems" @click="submitForApproval" variant="success" class="bg-green-600 hover:bg-green-700 text-white">
-                    <Check class="h-4 w-4 mr-2" /> Submit for Level 1 Approval
+                    <Check class="h-4 w-4 mr-2" /> {{ postsOnSubmit ? 'Submit Count' : 'Submit for Level 1 Approval' }}
                 </Button>
             </div>
         </div>

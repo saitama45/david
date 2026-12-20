@@ -18,6 +18,83 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'Wastage Settings',
+        type: 'new',
+        title: 'Required approval levels has a new choice, No approval: Save Wastage Record posts the record at once and nobody approves it',
+        summary:
+            'Before, a wastage record always waited for Wastage Approval 1st Level, or for both levels, before its stock was deducted. Now Required approval levels on Wastage Settings can be set to No approval. With it, a record is final the moment the store clicks Save Wastage Record: its stock is deducted at once and nobody reviews it.',
+        steps: [
+            'Log in to the entity the setting is for and open Wastage Settings under Administration.',
+            'In Approval Requirement, choose No approval in Required approval levels. An amber notice explains what it means.',
+            'Click Save Changes, read the summary and click Yes, save settings.',
+            'From then on, Create Wastage Record of that entity shows the notice "Wastage needs no approval here." above Save Wastage Record.',
+            'The store adds its items and Evidence photos as before and clicks Save Wastage Record. The system checks the stock first, then asks once more under the heading Save and Post.',
+            'When an item does not have enough stock, the window Save with Negative Stock? lists each such item with its Current SOH, the Wastage and the SOH After. Clicking Yes, save with negative stock saves the record.',
+            'The record is saved as Approved. Its page shows Posted when saved, with the date and time, in place of the approvers.',
+        ],
+        rules: [
+            'The choices are No approval, 1 level and 2 levels. With 1 level, Wastage Approval 1st Level is the final approval. With 2 levels, Wastage Approval 2nd Level is.',
+            'With No approval, saving does everything the final approval does. The stock of each item is deducted, the raw materials of a Sub-Prep or a finished good are deducted by its BOM, and the email goes to the Wastage Approval Email of the store, saying the record was posted when it was saved.',
+            'A record posted this way can no longer be edited or cancelled. A mistake is corrected in stock, through SOH Adjustment or the month end count.',
+            'Negative Stock on Approval decides what happens when the store does not have enough of an item. On Allow negative stock, the store is shown the items and confirms them before the record is saved. On Block approval, the record is not saved and the page names the items.',
+            'Only a user assigned to the store can save a record that is posted at once.',
+            'A record that was already waiting for approval when the setting was changed stays with its approver and is finished there. Wastage Approval 1st Level and Wastage Approval 2nd Level stay in the menu while a record still waits on them, and leave it once nothing does.',
+            'With No approval, the Wastage Record list opens on All Statuses, because nothing stays Pending.',
+            'The rules on the Wastage Date still apply: a closed date and a day marked No Wastage for the Day take no record.',
+            'The setting can be changed back at any time. Changing it needs the permission "manage wastage settings".',
+        ],
+        affects: 'Administrators who manage Wastage Settings, and the store users and wastage approvers of an entity where approval is switched off.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Wastage Settings',
+        type: 'improved',
+        title: 'Wastage Settings are saved for one entity: Required approval levels and Negative Stock on Approval no longer change every entity',
+        summary:
+            'Before, Required approval levels and Negative Stock on Approval were one setting shared by every entity, so changing it for one entity changed it for all. Now each is saved for the entity you are working in, as Out-of-Stock Items on Create already was. Each card says which entity it is for.',
+        rules: [
+            'Nothing changes by itself. Every entity keeps the setting all entities shared before, until someone saves Wastage Settings while working in that entity.',
+            'To set another entity, switch to it with the entity picker at the bottom of the menu and open Wastage Settings again.',
+            'The Wastage Approval pages, the menu and the approval steps shown on a record follow the setting of the entity you are working in.',
+        ],
+        affects: 'Administrators who manage Wastage Settings in more than one entity.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Month End Count Schedules',
+        type: 'new',
+        title: 'Configuration has a new Approval section: a count passes 2 levels, 1 level or No approval before it is posted to stock',
+        summary:
+            'Before, every month end count passed MEC Approval 1st Level and then MEC Approval 2nd Level before the stock of the store was set to what was counted. Now the Configuration tab of Month End Count Schedules has an Approval section where each entity chooses 2 levels, 1 level or No approval. With No approval, the count is posted the moment the store submits it.',
+        steps: [
+            'Log in to the entity the setting is for and open Month End Count Schedules under Administration, then the Configuration tab.',
+            'Under Approval, choose 2 levels, 1 level or No approval and click Save Configuration.',
+            'With No approval, the store uploads its count in Month End Count and reviews it as before. The button now reads Submit Count in place of Submit for Level 1 Approval.',
+            'Clicking Submit Count asks once under the heading Submit and Post Count. On Yes, the count is posted and the stock of the store is set to what was counted.',
+            'With 1 level, the store still submits for Level 1. Approving in MEC Approval 1st Level asks under the heading Confirm Final Approval and posts the count.',
+        ],
+        rules: [
+            'The setting is saved for the entity you are working in only. Every entity starts on 2 levels, as before.',
+            'Posting a count does what the Level 2 approval did: the stock of the store is set to the count and the dates of the store close through the MEC Scheduled Date.',
+            'A count posted with No approval cannot be rejected or changed afterwards. A mistake is corrected in stock, through SOH Adjustment or the next count.',
+            'Everything checked before a count is uploaded or submitted still applies: the upload window, the unfinished transactions of the store, the Incident Report, and a count with nothing counted is refused.',
+            'A count that was already waiting for an approval when the setting was changed stays with that approver and is finished there. MEC Approval 1st Level and MEC Approval 2nd Level stay in the menu while a count still waits on them, and leave it once nothing does.',
+            'The reports read a count posted this way exactly as one approved at Level 2. In Transaction History its status reads Level2 Approved, the name of a posted count.',
+            'The setting can be changed back at any time. Changing it needs the permission "manage month end count settings".',
+        ],
+        affects: 'Administrators who manage the Month End Count configuration, and the store users and MEC approvers of an entity where approval is reduced or switched off.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Wastage Record',
+        type: 'improved',
+        title: 'Export to Excel with All Statuses selected now exports every wastage record',
+        summary:
+            'Before, exporting the Wastage Record list while the status filter was on All Statuses gave a file with no records. Now it exports the records of every status, following the other filters on the page.',
+        affects: 'Users who export the Wastage Record list.',
+    },
+    {
+        date: '2026-12-21',
         module: 'Wastage Record',
         type: 'improved',
         title: 'Save Wastage Record accepts a record with many items: Evidence photos are resized automatically and the "413 Request Entity Too Large" page is gone',

@@ -14,7 +14,7 @@ const props = defineProps({
     type: Object,
     required: true,
   },
-  // The entity the out-of-stock setting belongs to: it is saved per entity
+  // The entity these settings belong to: every one of them is saved per entity
   entityName: {
     type: String,
     default: null,
@@ -22,7 +22,7 @@ const props = defineProps({
 })
 
 const form = useForm({
-  required_levels: String(props.config.required_levels || 2),
+  required_levels: String(props.config.required_levels ?? 2),
   allow_negative_stock: props.config.allow_negative_stock ?? true,
   allow_out_of_stock_items: props.config.allow_out_of_stock_items ?? false,
 })
@@ -45,9 +45,19 @@ const outOfStockOptions = computed(() => [
 const { toast } = useToast()
 
 const approvalLevelOptions = [
+  { label: 'No approval', value: '0' },
   { label: '1 level', value: '1' },
   { label: '2 levels', value: '2' },
 ]
+
+const approvalLevelLabel = computed(() => approvalLevelOptions.find((option) => option.value === form.required_levels)?.label ?? '')
+const noApproval = computed(() => form.required_levels === '0')
+const approvalLevelsChanged = computed(() => form.required_levels !== String(props.config.required_levels ?? 2))
+const approvalLevelHelp = computed(() => ({
+  0: 'No approval: a wastage record is posted the moment the store saves it. Inventory is deducted at once and the record can no longer be edited.',
+  1: 'In 1-level mode, Level 1 approval is final and inventory is deducted immediately.',
+  2: 'In 2-level mode, Level 1 reviews the record and Level 2 gives the final approval, which deducts inventory.',
+})[form.required_levels])
 
 const negativeStockOptions = [
   {
@@ -62,6 +72,7 @@ const negativeStockOptions = [
   },
 ]
 
+const hasInFlightLevel1Records = computed(() => Boolean(props.config.has_in_flight_level1_records))
 const hasInFlightLevel2Records = computed(() => Boolean(props.config.has_in_flight_level2_records))
 const negativeStockChanged = computed(() => form.allow_negative_stock !== (props.config.allow_negative_stock ?? true))
 const outOfStockChanged = computed(() => form.allow_out_of_stock_items !== (props.config.allow_out_of_stock_items ?? false))
@@ -99,7 +110,18 @@ const confirmSave = () => {
     <div class="mx-auto max-w-3xl space-y-4">
       <Card>
         <CardHeader>
-          <CardTitle>Approval Requirement</CardTitle>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>Approval Requirement</CardTitle>
+              <p class="mt-1 text-sm text-muted-foreground">For {{ entityLabel }} only. Switch entity to set it for another.</p>
+            </div>
+            <span
+              class="rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide"
+              :class="noApproval ? 'bg-amber-500 text-white' : 'bg-gray-200 text-gray-700'"
+            >
+              {{ noApproval ? 'Off - no approval' : `On - ${approvalLevelLabel}` }}
+            </span>
+          </div>
         </CardHeader>
         <CardContent class="space-y-5">
           <div class="space-y-2">
@@ -112,9 +134,25 @@ const confirmSave = () => {
               placeholder="Select approval levels"
               class="w-full sm:w-72"
             />
-            <p class="text-sm text-muted-foreground">
-              In 1-level mode, Level 1 approval is final and inventory is deducted immediately.
-            </p>
+            <p class="text-sm text-muted-foreground">{{ approvalLevelHelp }}</p>
+          </div>
+
+          <div v-if="noApproval" class="flex gap-3 rounded-md border-2 border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <AlertTriangle class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
+            <div class="space-y-1">
+              <p class="font-bold">Nobody reviews a wastage record of {{ entityLabel }}.</p>
+              <p>
+                Save Wastage Record posts the record itself. A mistake can no longer be edited or cancelled afterwards;
+                it is corrected in stock (SOH Adjustment or the month end count).
+                {{ form.allow_negative_stock
+                  ? 'The store is shown the items its save takes below zero and confirms them, following Negative Stock on Approval below.'
+                  : 'While Negative Stock on Approval below is off, a record with an item the store does not have enough of cannot be saved.' }}
+              </p>
+            </div>
+          </div>
+
+          <div v-if="hasInFlightLevel1Records && noApproval" class="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Records saved before approval was switched off still wait for Level 1. Wastage Approval Level 1 stays visible until they are approved or cancelled, and Level 1 is their final approval.
           </div>
 
           <div v-if="hasInFlightLevel2Records" class="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -126,7 +164,10 @@ const confirmSave = () => {
       <Card>
         <CardHeader>
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Negative Stock on Approval</CardTitle>
+            <div>
+              <CardTitle>Negative Stock on Approval</CardTitle>
+              <p class="mt-1 text-sm text-muted-foreground">For {{ entityLabel }} only. Switch entity to set it for another.</p>
+            </div>
             <span
               class="rounded-full px-3 py-1 text-xs font-bold uppercase tracking-wide"
               :class="form.allow_negative_stock ? 'bg-red-600 text-white' : 'bg-gray-200 text-gray-700'"
@@ -242,8 +283,23 @@ const confirmSave = () => {
     >
       <div class="space-y-4 text-sm">
         <p class="text-gray-700">
-          Required approval levels:
-          <strong>{{ form.required_levels === '1' ? '1 level' : '2 levels' }}</strong>
+          Required approval levels for {{ entityLabel }}:
+          <strong>{{ approvalLevelLabel }}</strong>
+        </p>
+
+        <div v-if="noApproval" class="flex gap-3 rounded-md border-2 border-amber-400 bg-amber-50 px-4 py-3 text-amber-900">
+          <AlertTriangle class="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600" />
+          <div class="space-y-1">
+            <p class="font-bold uppercase">Wastage approval will be off</p>
+            <p>
+              A wastage record of {{ entityLabel }} will be posted when the store saves it, with <strong>no approval</strong>.
+              Inventory is deducted at once and the record can no longer be edited or cancelled.
+            </p>
+          </div>
+        </div>
+
+        <p v-if="approvalLevelsChanged" class="font-medium text-gray-900">
+          This changes the approval levels of {{ entityLabel }} only. Records already waiting for approval stay with their approvers.
         </p>
 
         <div v-if="form.allow_negative_stock" class="flex gap-3 rounded-md border-2 border-red-400 bg-red-50 px-4 py-3 text-red-900">
@@ -265,7 +321,7 @@ const confirmSave = () => {
         </div>
 
         <p v-if="negativeStockChanged" class="font-medium text-gray-900">
-          This changes the negative stock setting for every store.
+          This changes the negative stock setting for every store of {{ entityLabel }}.
         </p>
 
         <p v-if="outOfStockChanged" class="font-medium text-gray-900">

@@ -44,7 +44,7 @@ const props = defineProps({
 
 const wastageApprovalConfig = computed(() => usePage().props.wastageApprovalConfig || {});
 const statusText = computed(() => {
-    if (props.wastage.wastage_status === 'approved_lvl2' && wastageApprovalConfig.value.is_one_level_mode) {
+    if (props.wastage.wastage_status === 'approved_lvl2' && wastageApprovalConfig.value.level1_is_final) {
         return 'APPROVED';
     }
 

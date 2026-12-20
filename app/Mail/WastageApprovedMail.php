@@ -48,14 +48,17 @@ class WastageApprovedMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "[No-Reply] Wastage {$this->lines->first()->wastage_no} approved - {$this->branch->name}",
+            subject: "[No-Reply] Wastage {$this->lines->first()->wastage_no} "
+                .($this->lines->first()->posted_without_approval ? 'posted' : 'approved')." - {$this->branch->name}",
         );
     }
 
     public function content(): Content
     {
         $first = $this->lines->first();
-        $approvedBy = $this->approver ? $this->fullName($this->approver) : null;
+        // Posted as the store saved it (approval switched off for the entity): nobody approved it.
+        $postedWithoutApproval = (bool) $first->posted_without_approval;
+        $approvedBy = $this->approver && ! $postedWithoutApproval ? $this->fullName($this->approver) : null;
         $level1By = $first->approver1 ? $this->fullName($first->approver1) : null;
 
         return new Content(
@@ -71,6 +74,7 @@ class WastageApprovedMail extends Mailable
                 // Two-level approval only: who approved before the final approver.
                 'level1By' => $level1By !== null && $level1By !== $approvedBy ? $level1By : null,
                 'approvedBy' => $approvedBy,
+                'postedWithoutApproval' => $postedWithoutApproval,
                 'approvedAt' => ($first->approved_level2_date ?? now())->copy()->timezone('Asia/Manila')->format('M j, Y g:i A'),
                 'remarks' => $this->lines->pluck('remarks')->map(fn ($r) => trim((string) $r))->filter()->unique()->implode(' / '),
             ],

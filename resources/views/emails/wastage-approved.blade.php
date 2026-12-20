@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Wastage {{ $wastageNo }} approved</title>
+    <title>Wastage {{ $wastageNo }} {{ $postedWithoutApproval ? 'posted' : 'approved' }}</title>
 </head>
 <body style="margin:0;padding:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#111827;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;padding:24px 0;">
@@ -13,7 +13,7 @@
                 <tr>
                     <td style="background:#b91c1c;color:#ffffff;padding:18px 24px;">
                         <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;opacity:.85;">DAVID Inventory System &middot; Automatic notification</div>
-                        <div style="font-size:20px;font-weight:bold;margin-top:4px;">Wastage approved</div>
+                        <div style="font-size:20px;font-weight:bold;margin-top:4px;">{{ $postedWithoutApproval ? 'Wastage posted' : 'Wastage approved' }}</div>
                     </td>
                 </tr>
                 <tr>
@@ -23,10 +23,18 @@
                 </tr>
                 <tr>
                     <td style="padding:20px 24px 8px;font-size:14px;line-height:1.5;">
-                        <p style="margin:0 0 12px;">
-                            The wastage below of <strong>{{ $storeName }}</strong> got its final approval{!! $approvedBy ? ' from <strong>'.e($approvedBy).'</strong>' : '' !!}.
-                            The approved quantities have been taken out of the store's stock.
-                        </p>
+                        @if($postedWithoutApproval)
+                            <p style="margin:0 0 12px;">
+                                The wastage below of <strong>{{ $storeName }}</strong> was posted when the store saved it.
+                                Wastage needs no approval{{ $entityName ? ' in '.$entityName : '' }}, so nobody approved it.
+                                Its quantities have been taken out of the store's stock.
+                            </p>
+                        @else
+                            <p style="margin:0 0 12px;">
+                                The wastage below of <strong>{{ $storeName }}</strong> got its final approval{!! $approvedBy ? ' from <strong>'.e($approvedBy).'</strong>' : '' !!}.
+                                The approved quantities have been taken out of the store's stock.
+                            </p>
+                        @endif
                         <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;margin:0 0 8px;">
                             <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Wastage #</td><td style="padding:2px 0;font-weight:bold;">{{ $wastageNo }}</td></tr>
                             <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Store</td><td style="padding:2px 0;">{{ $storeName }}@if($entityName) ({{ $entityName }})@endif</td></tr>
@@ -35,7 +43,7 @@
                             @if($level1By)
                                 <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Level 1 approved by</td><td style="padding:2px 0;">{{ $level1By }}</td></tr>
                             @endif
-                            <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Approved</td><td style="padding:2px 0;">{{ $approvedAt }}@if($approvedBy) by {{ $approvedBy }}@endif</td></tr>
+                            <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">{{ $postedWithoutApproval ? 'Posted' : 'Approved' }}</td><td style="padding:2px 0;">{{ $approvedAt }}@if($approvedBy) by {{ $approvedBy }}@elseif($postedWithoutApproval) (no approval required)@endif</td></tr>
                             @if($remarks !== '')
                                 <tr><td style="padding:2px 12px 2px 0;color:#6b7280;">Remarks</td><td style="padding:2px 0;">{{ $remarks }}</td></tr>
                             @endif
@@ -51,7 +59,7 @@
                                     <th align="left" style="padding:8px;border-bottom:2px solid #e5e7eb;">Item Code</th>
                                     <th align="left" style="padding:8px;border-bottom:2px solid #e5e7eb;">Item Name</th>
                                     <th align="left" style="padding:8px;border-bottom:2px solid #e5e7eb;">UOM</th>
-                                    <th align="right" style="padding:8px;border-bottom:2px solid #e5e7eb;">Approved Qty</th>
+                                    <th align="right" style="padding:8px;border-bottom:2px solid #e5e7eb;">{{ $postedWithoutApproval ? 'Qty' : 'Approved Qty' }}</th>
                                     <th align="right" style="padding:8px;border-bottom:2px solid #e5e7eb;">Cost</th>
                                     <th align="right" style="padding:8px;border-bottom:2px solid #e5e7eb;">Total Cost</th>
                                     <th align="left" style="padding:8px;border-bottom:2px solid #e5e7eb;">Reason</th>

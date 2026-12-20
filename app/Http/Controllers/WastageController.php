@@ -39,8 +39,10 @@ class WastageController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
+        $approvalConfig = app(WastageApprovalSettingsService::class)->sharedConfig();
         $filters = [
-            'status' => $request->get('status') ?? 'pending',
+            // With approval switched off nothing waits as Pending, so the list opens on every record.
+            'status' => $request->get('status') ?? ($approvalConfig['no_approval'] ? 'all' : 'pending'),
             'store_branch_id' => $request->get('store_branch_id'),
             'date_range' => $request->get('date_range'),
             'search' => $request->get('search'),
@@ -58,7 +60,6 @@ class WastageController extends Controller
         $statistics = $this->wastageService->getWastageStatistics(
             !empty($assignedStoreIds) ? $assignedStoreIds : null
         );
-        $approvalConfig = app(WastageApprovalSettingsService::class)->sharedConfig();
 
         // The No Wastage Days view: what stores stated with "No Wastage for the Day", for accounting.
         $filters['tab'] = $request->get('tab') === 'no_wastage' ? 'no_wastage' : 'records';
@@ -98,7 +99,7 @@ class WastageController extends Controller
                     fn($status) => $approvalConfig['show_level2'] || $status !== WastageStatus::APPROVED_LVL1
                 )->map(fn($status) => [
                     'value' => $status->value,
-                    'label' => $approvalConfig['is_one_level_mode'] && $status === WastageStatus::APPROVED_LVL2
+                    'label' => $approvalConfig['level1_is_final'] && $status === WastageStatus::APPROVED_LVL2
                         ? 'Approved'
                         : $status->getLabel(),
                     'color' => $status->getColor(),
@@ -166,6 +167,24 @@ class WastageController extends Controller
         $user = auth()->user();
         $data = $request->validated();
 
+        // Wastage Settings of the entity: with no approval, this save posts the record itself.
+        $postsOnSave = isset($data['cartItems']) && app(WastageApprovalSettingsService::class)->postsOnSave();
+        $negativeStockConfirmed = $request->boolean('confirm_negative_stock');
+
+        if ($postsOnSave) {
+            $this->abortUnlessOwnStore($user, (int) $data['store_branch_id']);
+
+            // Checked before the photos are uploaded: a refused save stores nothing.
+            $problem = $this->wastageService->saveStockProblem(
+                $this->wastageService->saveStockCheck($this->wastageService->draftLines($data), (int) $data['store_branch_id']),
+                $negativeStockConfirmed
+            );
+
+            if ($problem) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['cartItems' => $problem]);
+            }
+        }
+
         try {
             if (isset($data['cartItems'])) {
                 // Process per-item images
@@ -184,10 +203,22 @@ class WastageController extends Controller
                     $item['image_url'] = !empty($itemImageUrls) ? json_encode($itemImageUrls) : null;
                 }
                 
-                $wastageRecords = $this->wastageService->createMultipleWastageRecords($data, $user->id);
+                // Created and, with no approval, posted in one transaction: a posting that fails
+                // must not leave a pending record nobody is there to approve.
+                $wastageRecords = DB::transaction(function () use ($data, $user, $postsOnSave, $negativeStockConfirmed) {
+                    $records = $this->wastageService->createMultipleWastageRecords($data, $user->id);
+
+                    if ($postsOnSave) {
+                        $this->wastageService->postWithoutApproval($records, (int) $data['store_branch_id'], $user->id, $negativeStockConfirmed);
+                    }
+
+                    return $records;
+                });
                 $firstRecord = $wastageRecords->first();
                 return redirect()->route('wastage.show', $firstRecord->id)
-                    ->with('success', 'Wastage records created successfully.');
+                    ->with('success', $postsOnSave
+                        ? 'Wastage record saved and posted. Inventory stock updated.'
+                        : 'Wastage records created successfully.');
             } else {
                 // Single item approach (fallback)
                 $wastage = $this->wastageService->createWastage($data, $user->id);
@@ -195,6 +226,9 @@ class WastageController extends Controller
                     ->with('success', 'Wastage record created successfully.');
             }
 
+        } catch (\DomainException $e) {
+            // Stock moved between the check above and the posting: the store reviews it again.
+            throw \Illuminate\Validation\ValidationException::withMessages(['cartItems' => $e->getMessage()]);
         } catch (\Exception $e) {
             \Log::error('Wastage record creation failed: ' . $e->getMessage(), [
                 'error' => $e->getMessage(),
@@ -205,6 +239,41 @@ class WastageController extends Controller
 
             return back()->withInput()->withErrors(['error' => 'Failed to create wastage record: ' . $e->getMessage()]);
         }
+    }
+
+    /**
+     * What saving this cart would do to stock. The Create page asks it before it sends the photos,
+     * while the entity's Wastage Settings post a record as it is saved (no approval): items that
+     * stop the save, and items the save takes below zero, which the store confirms first.
+     */
+    public function stockCheck(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'store_branch_id' => ['required', 'integer'],
+            'cartItems' => ['required', 'array', 'min:1'],
+            'cartItems.*.sap_masterfile_id' => ['nullable', 'integer'],
+            'cartItems.*.pos_masterfile_id' => ['nullable', 'integer'],
+            'cartItems.*.quantity' => ['required', 'numeric', 'min:0.01'],
+            'cartItems.*.cost' => ['nullable', 'numeric'],
+            'cartItems.*.reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $this->abortUnlessOwnStore(auth()->user(), (int) $data['store_branch_id']);
+
+        return response()->json(
+            $this->wastageService->saveStockCheck($this->wastageService->draftLines($data), (int) $data['store_branch_id'])
+            + ['posts_on_save' => app(WastageApprovalSettingsService::class)->postsOnSave()]
+        );
+    }
+
+    /** A record posted with no approval deducts stock at once, so the store has to be the user's own. */
+    private function abortUnlessOwnStore($user, int $storeBranchId): void
+    {
+        $assigned = \App\Models\UserAssignedStoreBranch::where('user_id', $user->id)
+            ->where('store_branch_id', $storeBranchId)
+            ->exists();
+
+        abort_unless($assigned, 403, 'You are not assigned to this store.');
     }
 
     /**
@@ -245,6 +314,8 @@ class WastageController extends Controller
             'remarks' => $wastage->remarks,
             'wastage_status' => $wastage->wastage_status,
             'status_label' => $wastage->status_label,
+            // Posted when the store saved it: approval was switched off for the entity.
+            'posted_without_approval' => (bool) $wastage->posted_without_approval,
             'created_by' => $wastage->created_by,
             'created_at' => $wastage->created_at,
             'updated_at' => $wastage->updated_at,

@@ -96,7 +96,8 @@ Full detail: [Data-Flows.md](docs/knowledge/Data-Flows.md).
 `OrderApprovalService`, `MassOrderService`, `CpoOrderService`, `StoreOrderService`, `DTSStoreOrderService`,
 `OrderCalculatorService`, `OrderReceivingService`, `IntercoService`, `IntercoReceivingService`, `WastageService`,
 `MonthEndCountSettingsService`, `MonthEndCountReadinessService`, `MonthEndCountRejectionService`,
-`MonthEndCountIncidentReportService`, `MonthEndClosedPeriodService`,
+`MonthEndCountIncidentReportService`, `MonthEndClosedPeriodService`, `MonthEndCountPostingService`,
+`WastageApprovalSettingsService`,
 `InventoryMovementService`, `MassOrderApprovalLevelService`,
 `RoleService`, `UserService`, `AdoptionRateTrackingService`, `SuccessRateService`, `GoLiveStoresService`.
 
@@ -420,6 +421,18 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   (the default). A shortfall needs `confirm_negative_stock` on the approve request, enforced by
   `WastageService::approvalStockProblem()`; never re-add a hard stock block in the controllers.
   Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#approval-flow).
+- **Wastage and Month End Count each take 0, 1 or 2 approval levels, saved per entity** (since 2026-12-21;
+  TC runs both at 0). At 0 the store's own action is final: Save Wastage Record posts the record
+  (`WastageService::postWithoutApproval()`, flag `wastages.posted_without_approval`) and Submit Count posts
+  the count. The final status never changes (`approved_lvl2` / `level2_approved`), so never read it as
+  "a Level 2 approver approved this", and never assume a record passes Level 1 first. Ask
+  `WastageApprovalSettingsService` (`postsOnSave()`, `level1IsFinal()`) and
+  `MonthEndCountSettingsService::approvalLevels()`, never a hard-coded two-level flow. A count is posted
+  to stock only by `MonthEndCountPostingService::post()`, from whichever step is final. Wastage Settings'
+  levels and Negative Stock on Approval read `<key>.entity_<id>` and fall back to the old shared key:
+  never write the shared key. A record or count already waiting when levels are lowered is finished at
+  the level it waits at, and that approval page stays in the sidebar until it is empty (`show_level1` /
+  `show_level2`). Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#wastage-and-month-end-count-approval-levels).
 - **`pos_masterfiles.Category` is free text, not a Menu Categories key.** Forms must offer
   `POSMasterfileController::categoryNames()` (menu categories + categories in use); a Select given only
   `MenuCategory::options()` shows blank for every other category. `pos_masterfiles.UOM` (2026-10-05) is

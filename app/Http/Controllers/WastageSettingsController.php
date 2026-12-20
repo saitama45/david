@@ -18,7 +18,7 @@ class WastageSettingsController extends Controller
     {
         return Inertia::render('WastageSettings/Index', [
             'config' => $this->settings->sharedConfig(),
-            // Out-of-stock items on create is set per entity: the one the user is working in.
+            // Every setting here is saved per entity: the one the user is working in.
             'entityName' => \App\Models\Entity::find(app(\App\Support\EntityContext::class)->id())?->name,
         ]);
     }
@@ -26,7 +26,8 @@ class WastageSettingsController extends Controller
     public function update(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'required_levels' => ['required', 'integer', 'in:1,2'],
+            // 0 switches approval off: a record is posted when the store saves it.
+            'required_levels' => ['required', 'integer', 'in:0,1,2'],
             'allow_negative_stock' => ['required', 'boolean'],
             'allow_out_of_stock_items' => ['sometimes', 'boolean'],
         ]);

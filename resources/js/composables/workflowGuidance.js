@@ -28,16 +28,28 @@ export function guidanceContext(component, props = {}, branchId = null) {
         const requiredLevels = Number(props.wastageApprovalConfig?.required_levels ?? 2);
         const legacyLevel2 = status === 'approved_lvl1'
             || (!record && module === 'WastageApprovalLevel2' && props.wastageApprovalConfig?.has_in_flight_level2_records);
-        steps = ['wastage', 'wastage_1', ...(requiredLevels === 2 || legacyLevel2 ? ['wastage_2'] : [])];
+        // With approval switched off, Level 1 is a step only for a record saved before the switch.
+        const legacyLevel1 = status === 'pending'
+            || (!record && module === 'WastageApprovalLevel1' && props.wastageApprovalConfig?.has_in_flight_level1_records);
+        steps = ['wastage', ...(requiredLevels >= 1 || legacyLevel1 ? ['wastage_1'] : []), ...(requiredLevels === 2 || legacyLevel2 ? ['wastage_2'] : [])];
         if (record) current = ({ pending: ['wastage_1'], approved_lvl1: ['wastage_2'] })[status] || [];
         if (status === 'approved_lvl2') message = 'Wastage approval is complete. No further approval is required.';
+        if (status === 'approved_lvl2' && props.wastage?.posted_without_approval) message = 'This record was posted when it was saved. No approval was required.';
         if (status === 'cancelled') message = 'This wastage record was cancelled. Review the reason before creating another record.';
         if (!record && module === 'WastageApprovalLevel2' && requiredLevels === 1 && !legacyLevel2) {
             message = 'The current Wastage Settings require one approval level. Wastage approval finishes at Level 1.';
         }
+        if (!record && requiredLevels === 0 && !legacyLevel1 && !legacyLevel2 && module !== 'Wastage') {
+            message = 'The current Wastage Settings require no approval. A wastage record is posted when the store saves it.';
+        }
     } else if (['MonthEndCount', 'MonthEndCountApproval', 'MECApproval2'].includes(module)) {
-        steps = ['mec', 'mec_review', 'mec_1', 'mec_2'];
+        // The entity's approval levels: a level is a step when required, or while a count still waits at it.
+        const mecLevels = Number(props.mecApprovalConfig?.required_levels ?? 2);
         const items = props.countItems || props.items || [];
+        const waitsAt = (itemStatus) => Array.isArray(items) && items.some(item => item.status === itemStatus);
+        steps = ['mec', 'mec_review',
+            ...(mecLevels >= 1 || waitsAt('pending_level1_approval') || module === 'MonthEndCountApproval' ? ['mec_1'] : []),
+            ...(mecLevels === 2 || waitsAt('level1_approved') || module === 'MECApproval2' ? ['mec_2'] : [])];
         if (Array.isArray(items) && items.length) {
             current = [...new Set(items.map(item => ({ uploaded: 'mec_review', pending_level1_approval: 'mec_1', level1_approved: 'mec_2' })[item.status]).filter(Boolean))];
             if (items.every(item => item.status === 'level2_approved')) message = 'Month end count approval is complete.';

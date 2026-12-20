@@ -401,6 +401,8 @@ class HandleInertiaRequests extends Middleware
             'previous' => fn() => URL::previous(),
             'sidebarSettings' => fn() => $request->user() ? SidebarMenuSetting::getSettingsMap() : [],
             'wastageApprovalConfig' => fn() => $request->user() ? app(WastageApprovalSettingsService::class)->sharedConfig() : null,
+            // The active entity's month end count approval levels, and which approval pages still have work.
+            'mecApprovalConfig' => fn() => $request->user() ? app(\App\Http\Services\MonthEndCountSettingsService::class)->approvalConfig() : null,
         ];
     }
 }

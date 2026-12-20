@@ -58,6 +58,85 @@ class WastageService
         return null;
     }
 
+    /**
+     * The lines of a cart as unsaved records, so a record that is posted as it is saved (Wastage
+     * Settings: no approval) can be checked against stock before anything is stored or uploaded.
+     */
+    public function draftLines(array $data): Collection
+    {
+        return collect($data['cartItems'] ?? [])->map(function (array $item) use ($data) {
+            $posItem = !empty($item['pos_masterfile_id']) ? \App\Models\POSMasterfile::find($item['pos_masterfile_id']) : null;
+
+            $line = new Wastage([
+                'store_branch_id' => $data['store_branch_id'] ?? null,
+                'wastage_qty' => $item['quantity'] ?? 0,
+                'cost' => $posItem ? \App\Support\SubPrepRecipe::unitCost($posItem) : ($item['cost'] ?? 0),
+                'reason' => $item['reason'] ?? null,
+            ]);
+            $line->setRelation('sapMasterfile', !empty($item['sap_masterfile_id']) ? SAPMasterfile::find($item['sap_masterfile_id']) : null);
+            $line->setRelation('posMasterfile', $posItem);
+
+            return $line;
+        });
+    }
+
+    /**
+     * The approval stock check, for a record posted as it is saved: `blocked` lines stop the
+     * save, `negative` are the items it takes below zero and the store has to confirm.
+     */
+    public function saveStockCheck(Collection $lines, int $storeBranchId): array
+    {
+        $check = $this->getApprovalStockCheck($lines, $storeBranchId, 'level1');
+
+        return [
+            'blocked' => array_values($check['errors']),
+            'negative' => array_values($check['negative']),
+        ];
+    }
+
+    /** What stops the save, in the store's words; null when the record may be posted. */
+    public function saveStockProblem(array $check, bool $negativeStockConfirmed): ?string
+    {
+        if (!empty($check['blocked'])) {
+            return 'This wastage record cannot be saved. '
+                .implode(' ', array_unique(array_filter(array_column($check['blocked'], 'message'))));
+        }
+
+        if (!empty($check['negative']) && !$negativeStockConfirmed) {
+            return 'Some items will go to negative stock. Review them and save again to confirm.';
+        }
+
+        return null;
+    }
+
+    /**
+     * Posts records just saved, with no approval (Wastage Settings: no approval for the entity):
+     * the same final step an approval ends in, at the quantities the store filed. Nobody approved
+     * them, so they carry no approver and are marked `posted_without_approval`.
+     *
+     * Call it in the transaction that created the records, so a refused posting leaves nothing
+     * behind: with approval off there is nobody to approve a record left pending.
+     *
+     * @throws \DomainException when stock stops it (see saveStockProblem())
+     */
+    public function postWithoutApproval(Collection $records, int $storeBranchId, int $userId, bool $negativeStockConfirmed): void
+    {
+        $lines = Wastage::whereIn('id', $records->pluck('id'))
+            ->with(['sapMasterfile', 'posMasterfile'])
+            ->get();
+
+        if ($problem = $this->saveStockProblem($this->saveStockCheck($lines, $storeBranchId), $negativeStockConfirmed)) {
+            throw new \DomainException($problem);
+        }
+
+        $this->finalizeWastageApproval($lines, $storeBranchId, $userId, 'level1', false, 'Wastage Posted Without Approval');
+
+        Wastage::whereIn('id', $lines->pluck('id'))->update([
+            'approved_level2_by' => null,
+            'posted_without_approval' => true,
+        ]);
+    }
+
     public function finalizeWastageApproval(
         Collection $relatedWastages,
         int $storeBranchId,
@@ -953,7 +1032,8 @@ class WastageService
 
         // Apply filters
         if ($filters) {
-            if (!empty($filters['status'])) {
+            // "All Statuses" is no filter (it exported nothing until 2026-12-21).
+            if (!empty($filters['status']) && $filters['status'] !== 'all') {
                 $query->where('wastage_status', $filters['status']);
             }
 

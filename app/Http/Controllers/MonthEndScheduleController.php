@@ -77,6 +77,8 @@ class MonthEndScheduleController extends Controller
             'upload_cutoff_unit' => 'required|in:business,calendar',
             'upload_cutoff_time' => 'nullable|date_format:H:i|required_if:upload_cutoff_enabled,true',
             'incident_report_required' => 'sometimes|boolean',
+            // 0 switches approval off: the store's submit posts the count to stock.
+            'approval_levels' => 'sometimes|integer|in:0,1,2',
         ]);
 
         $entityId = app(EntityContext::class)->id();

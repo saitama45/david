@@ -1,6 +1,6 @@
 <script setup>
 import { ref, reactive, computed, watch, nextTick } from 'vue'
-import { useForm, Link, router } from '@inertiajs/vue3'
+import { useForm, Link, router, usePage } from '@inertiajs/vue3'
 import { useConfirm } from 'primevue/useconfirm'
 import { useToast } from 'primevue/usetoast'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import axios from 'axios'
 import Select from 'primevue/select'
 import ItemAutoComplete from '@/components/ItemAutoComplete.vue'
 import ImageUpload from '@/components/ImageUpload.vue'
+import NegativeStockConfirmDialog from '@/components/wastage/NegativeStockConfirmDialog.vue'
 import { useSelectOptions } from '@/composables/useSelectOptions'
 import { EVIDENCE_PHOTO_MAX_KB, EVIDENCE_PHOTO_MAX_DIMENSION } from '@/lib/imageCompression'
 import { uploadProblem } from '@/lib/uploadLimits'
@@ -51,6 +52,13 @@ const form = useForm({
   remarks: '',
   cartItems: [],
 })
+
+// Wastage Settings of the entity: with no approval, Save Wastage Record posts the record itself
+// (stock is deducted at once), so the save is checked against stock before it is sent.
+const postsOnSave = computed(() => Boolean(usePage().props.wastageApprovalConfig?.no_approval))
+const isCheckingStock = ref(false)
+const negativeStockItems = ref([])
+const isNegativeStockDialogOpen = ref(false)
 
 // Local state
 const selectedAutoCompleteItem = ref(null)
@@ -436,7 +444,10 @@ const clearCart = () => {
 }
 
 // Methods
-const performSubmit = () => {
+const performSubmit = (confirmNegativeStock = false) => {
+  // The store saw the items going below zero and confirmed them (no-approval saves only)
+  form.transform((data) => ({ ...data, confirm_negative_stock: confirmNegativeStock ? 1 : 0 }))
+
   // Submit with Inertia's form object directly
   // Inertia handles nested files automatically when using useForm
   form.cartItems = cartItems.value.map(item => ({
@@ -449,6 +460,9 @@ const performSubmit = () => {
 
   form.post(route('wastage.store'), {
     forceFormData: true, // Ensure multipart/form-data is used for files
+    onFinish: () => {
+      isNegativeStockDialogOpen.value = false
+    },
     onSuccess: () => {
       // Clear cart and reset form
       clearCart()
@@ -513,10 +527,76 @@ const submit = () => {
     return
   }
 
+  if (postsOnSave.value) {
+    checkStockThenSave()
+    return
+  }
+
+  confirmSave('Are you sure you want to save this wastage record?', 'Confirm Save')
+}
+
+// A record posted as it is saved: ask the server what the save does to stock before any photo is sent
+const checkStockThenSave = async () => {
+  let check
+
+  isCheckingStock.value = true
+  try {
+    const { data } = await axios.post(route('wastage.stock-check'), {
+      store_branch_id: form.store_branch_id,
+      cartItems: cartItems.value.map(item => ({
+        ...(item.pos_masterfile_id ? { pos_masterfile_id: item.pos_masterfile_id } : { sap_masterfile_id: item.sap_masterfile_id }),
+        quantity: parseFloat(item.quantity),
+        cost: parseFloat(item.cost),
+        reason: item.reason,
+      })),
+    })
+    check = data
+  } catch (error) {
+    toast.add({
+      severity: "error",
+      summary: "Stock not checked",
+      detail: error.response?.data?.message || "The stock of this record could not be checked. Please try again.",
+      life: 6000,
+    })
+    return
+  } finally {
+    isCheckingStock.value = false
+  }
+
+  // Approval was switched back on since the page opened: an ordinary save
+  if (!check.posts_on_save) {
+    confirmSave('Are you sure you want to save this wastage record?', 'Confirm Save')
+    return
+  }
+
+  if (check.blocked?.length) {
+    toast.add({
+      severity: "error",
+      summary: "Cannot save this wastage record",
+      detail: check.blocked.map(item => item.message).filter(Boolean).join(' '),
+      life: 12000,
+    })
+    return
+  }
+
+  // Items without enough stock get their own dialog, which names them and what their SOH becomes
+  if (check.negative?.length) {
+    negativeStockItems.value = check.negative
+    isNegativeStockDialogOpen.value = true
+    return
+  }
+
+  confirmSave(
+    'Wastage needs no approval here. Saving posts this record at once: its stock is deducted and it can no longer be edited. Save it?',
+    'Save and Post'
+  )
+}
+
+const confirmSave = (message, header) => {
   // Show confirmation dialog
   confirm.require({
-    message: 'Are you sure you want to save this wastage record?',
-    header: 'Confirm Save',
+    message,
+    header,
     icon: 'pi pi-exclamation-triangle',
     rejectProps: {
       label: 'No',
@@ -1000,21 +1080,37 @@ const handleReasonBlur = (item) => {
             </AlertDescription>
           </Alert>
 
+          <!-- No approval: the save is the final step -->
+          <Alert v-if="postsOnSave" class="mb-4 border-amber-300 bg-amber-50">
+            <AlertTriangle class="h-4 w-4 text-amber-600" />
+            <AlertDescription class="text-amber-900">
+              Wastage needs no approval here. Save Wastage Record posts this record at once: its stock is deducted and it can no longer be edited.
+            </AlertDescription>
+          </Alert>
+
           <!-- Action Buttons -->
           <div class="flex flex-col sm:flex-row gap-3">
             <Button
               @click="submit"
-              :disabled="form.processing || isMarkedNoWastage"
+              :disabled="form.processing || isCheckingStock || isMarkedNoWastage"
               class="flex-1"
               size="lg"
             >
               <Calculator class="w-4 h-4 mr-2" />
-              {{ form.processing ? 'Saving...' : 'Save Wastage Record' }}
+              {{ form.processing ? 'Saving...' : (isCheckingStock ? 'Checking stock...' : 'Save Wastage Record') }}
             </Button>
           </div>
         </div>
       </div>
     </div>
+
+    <NegativeStockConfirmDialog
+      v-model:visible="isNegativeStockDialogOpen"
+      mode="save"
+      :items="negativeStockItems"
+      :processing="form.processing"
+      @confirm="performSubmit(true)"
+    />
   </Layout>
 </template>
 

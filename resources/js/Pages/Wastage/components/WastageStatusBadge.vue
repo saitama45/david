@@ -89,14 +89,14 @@ const statusIcon = computed(() => {
 })
 
 const statusLabel = computed(() => {
-  if (props.status === 'approved_lvl2' && wastageApprovalConfig.value.is_one_level_mode) {
+  if (props.status === 'approved_lvl2' && wastageApprovalConfig.value.level1_is_final) {
     return 'Approved'
   }
 
   return currentConfig.value.label
 })
 const statusDescription = computed(() => {
-  if (props.status === 'approved_lvl2' && wastageApprovalConfig.value.is_one_level_mode) {
+  if (props.status === 'approved_lvl2' && wastageApprovalConfig.value.level1_is_final) {
     return 'Fully approved and processed'
   }
 
