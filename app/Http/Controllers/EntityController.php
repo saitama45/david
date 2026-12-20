@@ -6,6 +6,7 @@ use App\Models\Entity;
 use App\Models\Role;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -120,6 +121,10 @@ class EntityController extends Controller
 
         $request->session()->put('active_entity_id', (int) $data['entity_id']);
         $user->forceFill(['last_entity_id' => (int) $data['entity_id']])->save();
+
+        // The bell and sidebar counts are cached per user, not per entity: without this they stay
+        // the previous entity's for up to a minute after the switch.
+        Cache::forget('user_notifications_v7_' . $user->id);
 
         // Redirect back so every module reloads under the new entity context.
         return redirect()->back();

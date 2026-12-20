@@ -8,16 +8,25 @@ import { ref, reactive, watch, computed } from 'vue';
 import { throttle } from 'lodash';
 import axios from 'axios';
 import Dialog from "primevue/dialog";
+import { keepTabInAddress } from '@/lib/tabInAddress';
 
 const props = defineProps({
     schedules: { type: Object, required: true },
     can: { type: Object, required: true },
     filters: { type: Object, default: () => ({}) },
     settings: { type: Object, required: true },
+    tab: { type: String, default: 'schedules' },
 });
 
 // --- Tabs ---
-const activeTab = ref('schedules');
+// The tab is kept in the address, so the page opens on it again when it is rebuilt (a refresh,
+// or the entity switcher, which rebuilds the page under the other entity).
+const activeTab = ref(props.tab);
+const switchTab = (tab) => {
+    if (activeTab.value === tab) return;
+    activeTab.value = tab;
+    keepTabInAddress(tab, 'schedules');
+};
 
 // --- Configuration form ---
 const dayUnitOptions = [
@@ -349,7 +358,7 @@ const getStatusColor = (status) => {
             <nav class="-mb-px flex gap-6">
                 <button
                     type="button"
-                    @click="activeTab = 'schedules'"
+                    @click="switchTab('schedules')"
                     class="inline-flex items-center gap-2 py-3 px-1 border-b-2 text-sm font-medium transition-colors"
                     :class="activeTab === 'schedules' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
                 >
@@ -359,7 +368,7 @@ const getStatusColor = (status) => {
                 <button
                     v-if="can.manage_month_end_count_settings"
                     type="button"
-                    @click="activeTab = 'configuration'"
+                    @click="switchTab('configuration')"
                     class="inline-flex items-center gap-2 py-3 px-1 border-b-2 text-sm font-medium transition-colors"
                     :class="activeTab === 'configuration' ? 'border-indigo-500 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'"
                 >

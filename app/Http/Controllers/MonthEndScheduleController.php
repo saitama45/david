@@ -54,6 +54,10 @@ class MonthEndScheduleController extends Controller
             'schedules' => $schedules,
             'filters' => ['year' => $selectedYear],
             'settings' => $this->settingsService->current(),
+            // Kept in the address so the page reopens on its tab when it is rebuilt (entity switch, refresh)
+            'tab' => $request->query('tab') === 'configuration' && Auth::user()->can('manage month end count settings')
+                ? 'configuration'
+                : 'schedules',
             'can' => [
                 'create_month_end_schedules' => Auth::user()->can('create month end schedules'),
                 'edit_month_end_schedules' => Auth::user()->can('edit month end schedules'),

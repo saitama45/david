@@ -591,6 +591,15 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   `router.reload({ only: ['notifications'] })` once landed during uploads: the server finished, the page
   dropped the response, and no result showed (MEC templates, 2026-11-23). It now skips while a visit runs
   (`router.on('start'/'finish')` in `Layouts/App.vue`); a new background poll must do the same, or use `fetch`.
+- **The entity switcher rebuilds the page (`preserveState: "errors"` in `EntitySwitcher.vue`).** An Inertia
+  POST keeps the page's own state by default, so a form filled from props (`useForm({ x: props.x })`) kept the
+  previous entity's values after a switch, and saving wrote them into the entity switched to (Wastage
+  Settings, 2026-12-21). Never take the option away, and send any other "change of context" visit the same
+  way. A page that must reopen on a tab puts it in the address with `keepTabInAddress()`
+  (`resources/js/lib/tabInAddress.js`, a `preserveState` visit) and reads `tab` back from the controller:
+  `history.replaceState` alone is lost, because Inertia rewrites the address from its own copy of the page
+  before every visit, the 30-second poll included. `EntityController::switch()` also forgets the per-user
+  notification cache. `tests/Unit/EntitySwitchRebuildsPageTest.php` guards both.
 - **Nothing shows `flash.error` unless the page does.** The layout's `<Toast />` toasts nothing by itself, so
   an Inertia form answered with `back()->with('error')` just closes: Supplier Items' Update List looked like
   "nothing happens" for a user with no supplier in the entity (fixed 2026-11-21). Refuse a form with a

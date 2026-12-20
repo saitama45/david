@@ -5,6 +5,7 @@ import draggable from 'vuedraggable';
 import { useToast } from 'primevue/usetoast';
 import { GripVertical, RotateCcw, Eye, EyeOff, ChevronRight, ChevronDown } from 'lucide-vue-next';
 import AnnouncementsTab from './Partials/AnnouncementsTab.vue';
+import { keepTabInAddress } from '@/lib/tabInAddress';
 
 const props = defineProps({
     menuItems: {
@@ -26,14 +27,9 @@ const props = defineProps({
 
 const activeTab = ref(props.tab);
 const switchTab = (tab) => {
+    if (activeTab.value === tab) return;
     activeTab.value = tab;
-    try {
-        const url = new URL(window.location.href);
-        url.searchParams.set('tab', tab);
-        window.history.replaceState(window.history.state, '', url);
-    } catch (e) {
-        // Only keeps the tab on reload; nothing depends on it.
-    }
+    keepTabInAddress(tab, 'menu');
 };
 
 const toast = useToast();

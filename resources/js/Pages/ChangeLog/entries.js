@@ -18,6 +18,21 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'General',
+        type: 'improved',
+        title: 'Switch entity refreshes the page: a settings or configuration page shows the saved setup of the entity you switched to',
+        summary:
+            'Before, choosing another entity under Switch entity at the bottom of the menu left the fields of the open page as they were. Wastage Settings and the Configuration tab of Month End Count Schedules went on showing the setup of the entity you came from until the page was refreshed by hand, and clicking save at that moment would have saved the old entity setup into the new one. Now the page is loaded again for the entity you switch to, so every field shows what is saved for it.',
+        rules: [
+            'This applies to every page, most of all the settings pages such as Wastage Settings, Month End Count Schedules and Sidebar Management.',
+            'Anything typed on the page and not yet saved is cleared when you switch entity, as with a refresh. Save first, then switch.',
+            'The Configuration tab of Month End Count Schedules and the Announcements tab of Sidebar Management stay open after the switch and after a refresh.',
+            'The counts on the bell and the red counts in the menu change to those of the new entity at once. Before, they could stay those of the old entity for up to a minute.',
+        ],
+        affects: 'Users who work in more than one entity, especially administrators who set up each entity.',
+    },
+    {
+        date: '2026-12-21',
         module: 'Wastage Settings',
         type: 'new',
         title: 'Required approval levels has a new choice, No approval: Save Wastage Record posts the record at once and nobody approves it',

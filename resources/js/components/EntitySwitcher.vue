@@ -27,10 +27,14 @@ const activeEntity = computed(
 
 const switchEntity = (entity) => {
     if (entity.id === activeEntityId.value) return;
+    // The page is rebuilt under the new entity. A POST keeps the page's own state by default, so a
+    // form filled from the page's data (settings, configuration, filters) went on showing the
+    // previous entity's values, and saving it would have written them into this one. The state is
+    // kept only when the switch was refused.
     router.post(
         "/entity/switch",
         { entity_id: entity.id },
-        { preserveScroll: true }
+        { preserveScroll: true, preserveState: "errors" }
     );
 };
 </script>
