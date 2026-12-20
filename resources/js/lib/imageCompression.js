@@ -23,6 +23,14 @@ const DEFAULTS = {
 export const RECEIPT_PHOTO_MAX_BYTES = 900 * 1024
 export const RECEIPT_PHOTO_MAX_DIMENSION = 2048
 
+/**
+ * A wastage evidence photo. A record sends every line's photos in one save (27 lines were
+ * refused on 2026-12-21), so each is shrunk much further than a receipt: about 300 KB at
+ * 1600 px on the longest edge still shows clearly what was wasted.
+ */
+export const EVIDENCE_PHOTO_MAX_KB = 300
+export const EVIDENCE_PHOTO_MAX_DIMENSION = 1600
+
 export const formatBytes = (bytes) => {
   if (!bytes && bytes !== 0) return ''
   if (bytes < 1024) return `${bytes} B`

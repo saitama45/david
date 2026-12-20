@@ -14,11 +14,15 @@ import Select from 'primevue/select'
 import ItemAutoComplete from '@/components/ItemAutoComplete.vue'
 import ImageUpload from '@/components/ImageUpload.vue'
 import { useSelectOptions } from '@/composables/useSelectOptions'
+import { EVIDENCE_PHOTO_MAX_KB, EVIDENCE_PHOTO_MAX_DIMENSION } from '@/lib/imageCompression'
+import { uploadProblem } from '@/lib/uploadLimits'
 
 const props = defineProps({
   wastage: Object,
   branches: Array,
-  canViewCost: Boolean
+  canViewCost: Boolean,
+  // What the server takes in one save: { max_files, max_file_bytes, max_request_bytes }
+  uploadLimits: { type: Object, default: null },
 })
 
 const { toast } = useToast()
@@ -355,6 +359,19 @@ const submit = () => {
     return
   }
 
+  // A save too large for the server never reaches the app: the browser shows a bare
+  // "413 Request Entity Too Large" page instead. Say so here, before anything is sent.
+  const photoProblem = uploadProblem(cartItems.value.flatMap(item => item.images || []), props.uploadLimits)
+  if (photoProblem) {
+    toast.add({
+      severity: 'error',
+      summary: 'Too many or too large photos',
+      detail: photoProblem,
+      life: 12000
+    })
+    return
+  }
+
   // Use the first item from cart for the update data structure
   // Backend expects single item structure for updates
   if (cartItems.value.length > 0) {
@@ -682,6 +699,8 @@ const handleReasonBlur = (item) => {
                           :disabled="form.processing"
                           multiple
                           required
+                          :target-size-kb="EVIDENCE_PHOTO_MAX_KB"
+                          :max-dimension="EVIDENCE_PHOTO_MAX_DIMENSION"
                           :has-error="showErrors && !((item.images && item.images.length > 0) || (item.existing_image_urls && item.existing_image_urls.length > 0))"
                         />
                         <p v-if="form.errors[`items.${index}.images`]" class="text-xs text-red-600 mt-1">

@@ -153,6 +153,8 @@ class WastageController extends Controller
             // Last date each store closed with a final approved month end count; cast so none is {}.
             'closedThrough' => (object) app(\App\Http\Services\MonthEndClosedPeriodService::class)->closedThrough($assignedStoreIds),
             'canViewCost' => $user->hasPermissionTo('view cost wastage record'),
+            // A record sends every line's photos in one save; the page checks it against these.
+            'uploadLimits' => \App\Support\UploadLimits::forPage(WastageRequest::IMAGE_MAX_KB * 1024),
         ]);
     }
 
@@ -377,6 +379,8 @@ class WastageController extends Controller
                 'label' => $branch->name . ' (' . $branch->branch_code . ')',
             ]),
             'canViewCost' => $user->hasPermissionTo('view cost wastage record'),
+            // A record sends every line's photos in one save; the page checks it against these.
+            'uploadLimits' => \App\Support\UploadLimits::forPage(WastageRequest::IMAGE_MAX_KB * 1024),
         ]);
     }
 

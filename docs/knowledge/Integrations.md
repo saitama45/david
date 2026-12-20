@@ -94,12 +94,33 @@ tunes php-fpm worker limits, ensures the `storage:link` symlink, runs migrations
 seeder, and starts the imports worker and reconciler. [default.conf](../../default.conf) and
 [web.config](../../web.config) hold the server configs.
 
-**The production upload size limit is unproven.** `default.conf` sets no `client_max_body_size` (nginx's
-default is 1 MB) and Azure's PHP `upload_max_filesize` is not set by the repo; on 2026-11-23 no CPO invoice
-on prod was larger than 0.86 MB. So receipt photos are shrunk in the browser to under 900 KB before upload
-(`shrinkReceiptPhoto()` in `resources/js/lib/imageCompression.js`: Inbound Orders Upload Image and Upload
-Invoice / Receipt, Interco Receiving Attach Image). A PDF is sent as it is. Confirm the real limit before
-raising any upload cap or accepting larger files.
+**Upload limits are set by the repo in three places that must agree** (`App\Support\UploadLimits`, kept in
+step by `tests/Unit/Support/UploadLimitsTest.php`):
+
+| Limit | Where | Value | The image's own |
+|---|---|---|---|
+| Request size, web server | `client_max_body_size` in [default.conf](../../default.conf) | 100 MB | 1 MB |
+| Request size, PHP | `post_max_size`, written by [startup.sh](../../startup.sh) | 100 MB | 8 MB |
+| One file | `upload_max_filesize`, same | 20 MB | 2 MB |
+| Files in one request | `max_file_uploads`, same | 300 | 20 |
+
+`startup.sh` writes the PHP values to `zz-david-uploads.ini` in every directory PHP scans for ini files,
+before php-fpm starts, and prints the values in effect. Until 2026-12-21 none was set, so a request over
+1 MB was answered by nginx's bare `413 Request Entity Too Large` page (Inertia shows it in a white window
+over the page) and never reached the app. It surfaced on a wastage record of 27 lines: Wastage Record sends
+every line's evidence photos in one save.
+
+- **A form that sends many photos in one save shrinks them and checks the save first.** Wastage Create / Edit
+  give `ImageUpload` `target-size-kb` / `max-dimension` (`EVIDENCE_PHOTO_MAX_KB` 300, 1600 px, in
+  `resources/js/lib/imageCompression.js`), and refuse a save over the page's `uploadLimits` prop with
+  `uploadProblem()` (`resources/js/lib/uploadLimits.js`) before anything is sent. 18 phone photos of 5.4 MB
+  each went out as one 4.9 MB save.
+- Receipt photos are shrunk to under 900 KB (`shrinkReceiptPhoto()`: Inbound Orders Upload Image and Upload
+  Invoice / Receipt, Interco Receiving Attach Image). A PDF is sent as it is.
+- **To confirm the limits on a deployment**, post a junk form of about 9 MB to `/login` without logging in:
+  nginx's 413 page means its limit did not apply, Laravel's 413 page (title "Laravel") means PHP's
+  `post_max_size` did not, and 419 Page Expired means both did. Nothing is written either way.
+- site10 (IIS) has its own limits, which the repo does not set.
 
 The same build is also sent by FTP to **site10** (MonsterASP, Windows / IIS), the `deploy_ftp` job of
 [main.yaml](../../.github/workflows/main.yaml). There a PHP file a live request is reading cannot be

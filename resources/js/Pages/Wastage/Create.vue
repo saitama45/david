@@ -15,6 +15,8 @@ import Select from 'primevue/select'
 import ItemAutoComplete from '@/components/ItemAutoComplete.vue'
 import ImageUpload from '@/components/ImageUpload.vue'
 import { useSelectOptions } from '@/composables/useSelectOptions'
+import { EVIDENCE_PHOTO_MAX_KB, EVIDENCE_PHOTO_MAX_DIMENSION } from '@/lib/imageCompression'
+import { uploadProblem } from '@/lib/uploadLimits'
 
 const props = defineProps({
   branches: Array,
@@ -23,6 +25,8 @@ const props = defineProps({
   closedThrough: { type: Object, default: () => ({}) },
   // Store and date filled in when opened from an unmarked No Wastage day
   prefill: { type: Object, default: () => ({}) },
+  // What the server takes in one save: { max_files, max_file_bytes, max_request_bytes }
+  uploadLimits: { type: Object, default: null },
 })
 
 // Create branch options using composable
@@ -496,6 +500,19 @@ const submit = () => {
     return
   }
 
+  // A save too large for the server never reaches the app: the browser shows a bare
+  // "413 Request Entity Too Large" page instead. Say so here, before anything is sent.
+  const photoProblem = uploadProblem(cartItems.value.flatMap(item => item.images || []), props.uploadLimits)
+  if (photoProblem) {
+    toast.add({
+      severity: "error",
+      summary: "Too many or too large photos",
+      detail: photoProblem,
+      life: 12000,
+    })
+    return
+  }
+
   // Show confirmation dialog
   confirm.require({
     message: 'Are you sure you want to save this wastage record?',
@@ -841,6 +858,8 @@ const handleReasonBlur = (item) => {
                           :disabled="form.processing"
                           multiple
                           required
+                          :target-size-kb="EVIDENCE_PHOTO_MAX_KB"
+                          :max-dimension="EVIDENCE_PHOTO_MAX_DIMENSION"
                           :has-error="showErrors && !(item.images && item.images.length > 0)"
                         />
                         <p v-if="form.errors[`cartItems.${index}.images`]" class="text-xs text-red-600 mt-1">

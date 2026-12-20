@@ -7,6 +7,9 @@ use Illuminate\Validation\Rule;
 
 class WastageRequest extends FormRequest
 {
+    /** The largest evidence photo a line may carry, in KB (5 MB). */
+    public const IMAGE_MAX_KB = 5120;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -90,7 +93,7 @@ class WastageRequest extends FormRequest
                     'file',
                     'image',
                     'mimes:jpeg,jpg,png',
-                    'max:5120', // 5MB max
+                    'max:'.self::IMAGE_MAX_KB,
                 ];
                 $rules['items.*.existing_image_urls'] = [
                     'nullable',
@@ -178,7 +181,7 @@ class WastageRequest extends FormRequest
                 'file',
                 'image',
                 'mimes:jpeg,jpg,png',
-                'max:5120', // 5MB max
+                'max:'.self::IMAGE_MAX_KB,
             ];
             // A line wastes a SAP item, or - a Sub-Prep or a finished good - a POS item, never both.
             $rules['cartItems.*.sap_masterfile_id'] = [

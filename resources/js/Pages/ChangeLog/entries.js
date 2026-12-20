@@ -15,6 +15,30 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 21, 2026
+    {
+        date: '2026-12-21',
+        module: 'Wastage Record',
+        type: 'improved',
+        title: 'Save Wastage Record accepts a record with many items: Evidence photos are resized automatically and the "413 Request Entity Too Large" page is gone',
+        summary:
+            'Before, a wastage record whose Evidence photos added up to more than 1 MB was refused when Save Wastage Record was clicked. A white page with "413 Request Entity Too Large" appeared and nothing was saved, which happened on a record of 27 items. Now every photo is made smaller on your device before it is sent, and the system accepts far larger saves.',
+        steps: [
+            'Add the items to the cart and click Upload under Evidence on each line, as before.',
+            'The photo is resized automatically as it is attached. Nothing else has to be done.',
+            'Click Save Wastage Record. The record is saved with all its photos in one go.',
+        ],
+        rules: [
+            'A photo larger than about 300 KB, or wider or taller than 1,600 pixels, is resized to that before it is sent. A smaller photo is sent as it is. The resized photo still shows clearly what was wasted.',
+            'One save takes up to 300 photos and up to about 100 MB in total. A record of 27 items with one resized photo on each line is about 8 MB at most.',
+            'Every line still needs at least one Evidence photo, in JPG or PNG.',
+            'When a record does go beyond what one save takes, the page says "Too many or too large photos" with the count or the size, and sends nothing. Remove some photos, or save the items as two records.',
+            'The same applies when a wastage record is edited and photos are added.',
+            'Other uploads in the system gain the same room: a file larger than 1 MB is no longer refused by the server. Each page keeps its own size rule.',
+        ],
+        affects: 'Store users who record wastage, especially records with many items, and anyone who uploads a file larger than 1 MB.',
+    },
+
     // ---------------------------------------------------------------- December 20, 2026
     {
         date: '2026-12-20',

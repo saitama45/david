@@ -23,6 +23,18 @@ sed -i 's/^pm.min_spare_servers = .*/pm.min_spare_servers = 5/g' /usr/local/etc/
 sed -i 's/^pm.max_spare_servers = .*/pm.max_spare_servers = 15/g' /usr/local/etc/php-fpm.d/www.conf
 sed -i 's/^;pm.max_requests = .*/pm.max_requests = 500/g' /usr/local/etc/php-fpm.d/www.conf
 
+# 3b. Upload limits (fixes "413 Request Entity Too Large" on a wastage record with many photos).
+# nginx's limit is client_max_body_size in default.conf. PHP's own on this image are 2 MB a file,
+# 8 MB a request and 20 files a request; a wastage record sends every line's evidence photos in
+# one save. Written to every directory PHP scans for ini files, before php-fpm starts.
+# Keep in step with App\Support\UploadLimits.
+for ini_dir in $(php -r 'echo implode(" ", array_unique(array_filter(array_merge([PHP_CONFIG_FILE_SCAN_DIR], explode(PATH_SEPARATOR, (string) getenv("PHP_INI_SCAN_DIR"))))));'); do
+  if [ -d "$ini_dir" ]; then
+    printf 'upload_max_filesize=20M\npost_max_size=100M\nmax_file_uploads=300\n' > "$ini_dir/zz-david-uploads.ini"
+  fi
+done
+echo "PHP upload limits: $(php -r 'echo "file ", ini_get("upload_max_filesize"), ", request ", ini_get("post_max_size"), ", files ", ini_get("max_file_uploads");')"
+
 # POS workers start only after this boot's migrations/configuration checks succeed.
 pos_ready_file=/home/site/wwwroot/storage/framework/pos-runtime-ready
 rm -f "$pos_ready_file"

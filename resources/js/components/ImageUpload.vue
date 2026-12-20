@@ -39,6 +39,16 @@ const props = defineProps({
     type: Number,
     default: 5
   },
+  // Shrink every photo to about this size (KB) and this longest edge (px), where a form
+  // sends many photos in one save. 0 keeps the default: only photos over maxSizeMb shrink.
+  targetSizeKb: {
+    type: Number,
+    default: 0
+  },
+  maxDimension: {
+    type: Number,
+    default: 0
+  },
   compact: {
     type: Boolean,
     default: false
@@ -362,7 +372,10 @@ const processFiles = async (files) => {
       // Shrink oversized photos in the browser instead of rejecting them
       if (props.compress) {
         try {
-          const result = await compressImageFile(file, { maxSizeBytes: maxSize })
+          const result = await compressImageFile(file, {
+            maxSizeBytes: props.targetSizeKb > 0 ? props.targetSizeKb * 1024 : maxSize,
+            ...(props.maxDimension > 0 ? { maxDimension: props.maxDimension } : {}),
+          })
           finalFile = result.file
           if (result.compressed) {
             compressionNotices.value.push(
