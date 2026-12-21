@@ -64,6 +64,10 @@ class StoreOrder extends Model implements Auditable
         // approval) and how many it has passed. Not fillable: written by the approval only.
         'approval_levels' => 'integer',
         'approved_level' => 'integer',
+        // The commit cutoff CS is measured against, fixed at the first commit (AutoCommitService).
+        // Not fillable, like the levels above.
+        'commit_deadline_at' => 'datetime',
+        'commit_short_notice' => 'boolean',
     ];
 
     /**
@@ -329,7 +333,7 @@ class StoreOrder extends Model implements Auditable
      */
     public function hasCommittedItems()
     {
-        return $this->store_order_items()->whereNotNull('committed_by')->exists();
+        return $this->store_order_items()->committed()->exists();
     }
 
     /**
@@ -337,7 +341,7 @@ class StoreOrder extends Model implements Auditable
      */
     public function getCommittedItemsCount()
     {
-        return $this->store_order_items()->whereNotNull('committed_by')->count();
+        return $this->store_order_items()->committed()->count();
     }
 
     /**
@@ -418,7 +422,7 @@ class StoreOrder extends Model implements Auditable
     public function getUncommittedItems()
     {
         return $this->store_order_items->filter(function ($item) {
-            return is_null($item->committed_by);
+            return ! $item->isCommitted();
         });
     }
 

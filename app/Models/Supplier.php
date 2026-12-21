@@ -24,6 +24,10 @@ class Supplier extends Model implements Auditable
         'is_forapproval_massorders',
         'mass_order_approval_levels',
         'cs_commit_required_from',
+        'auto_commit_from',
+        'auto_commit_days_before',
+        'auto_commit_time',
+        'auto_commit_min_hours',
     ];
 
     protected $casts = [
@@ -31,7 +35,24 @@ class Supplier extends Model implements Auditable
         'mass_order_approval_levels' => 'integer',
         'is_active' => 'boolean',
         'cs_commit_required_from' => 'datetime',
+        // Auto-commit (AutoCommitService): on since when, and the template's commit cutoff.
+        'auto_commit_from' => 'datetime',
+        'auto_commit_days_before' => 'integer',
+        'auto_commit_min_hours' => 'integer',
     ];
+
+    /**
+     * Every template with a CS commit is auto-committed after its cutoff (the business's rule,
+     * 2026-12-21), so a new one starts with it on. Ordering Template Approval can switch it off.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (self $supplier) {
+            if (! array_key_exists('auto_commit_from', $supplier->getAttributes()) && self::hasCsCommit($supplier->supplier_code)) {
+                $supplier->auto_commit_from = now();
+            }
+        });
+    }
 
     /** The ordering template of CPO Orders: purchases from outside vendors. */
     public const CPO = 'CPO';

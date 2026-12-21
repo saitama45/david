@@ -161,4 +161,18 @@ rm -f "$pos_ready_file"
   done
 ) >> /home/site/wwwroot/storage/logs/pos-sales-worker.log 2>&1 &
 
+# Commit the orders CS missed by their commit cutoff, and email approvers the orders still waiting
+# for them. Nothing runs Laravel's scheduler here, so this loop does (routes/console.php has both
+# too, for a host that has one). Waits for the columns it reads.
+(
+  exec 12>/home/site/wwwroot/storage/framework/orders-watch.lock
+  flock -n 12 || exit 0
+  until php /home/site/wwwroot/artisan migrate:status | grep "2026_12_21_160000_add_auto_commit_to_orders" | grep -q "Ran"; do sleep 10; done
+  while true; do
+    php /home/site/wwwroot/artisan orders:auto-commit
+    php /home/site/wwwroot/artisan orders:remind-approvers
+    sleep 120
+  done
+) >> /home/site/wwwroot/storage/logs/orders-watch.log 2>&1 &
+
 echo "🚀 Startup script finished! Handing over to php-fpm."

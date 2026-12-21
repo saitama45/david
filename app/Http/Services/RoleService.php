@@ -237,6 +237,9 @@ class RoleService
                 'Delivery Report' => [
                     'view delivery report', 'export delivery report',
                 ],
+                'Commit Performance' => [
+                    'view commit performance report', 'export commit performance report',
+                ],
                 'Adoption Rate Tracking' => [
                     'view adoption rate tracking report', 'export adoption rate tracking report', 'edit adoption rate tracking remarks',
                 ],

@@ -274,6 +274,7 @@ const canViewReportsGroup = computed(() =>
     hasAccess("view qty variance cost variance report") ||
     hasAccess("view actual cost cogs report") ||
     hasAccess("view delivery report") ||
+    hasAccess("view commit performance report") ||
     hasAccess("view top 10 inventories") ||
     hasAccess("view days inventory outstanding") ||
     hasAccess("view days payable outstanding") ||
@@ -398,7 +399,7 @@ watchEffect(() => {
         { ref: wastageOpen, paths: ["/wastage", "/wastage-approval-level1", "/wastage-approval-level2"] },
         { ref: mecOpen, paths: ["/month-end-count", "/month-end-count-approvals", "/month-end-count-approvals-level2"] },
         { ref: bomOpen, paths: ["/pos-bom-list"] },
-        { ref: reportsOpen, paths: ["/reports/consolidated-so", "/reports/pmix-report", "/reports/interco-report", "/reports/inventory-movement", "/reports/adoption-rate-tracking", "/reports/wastage-report", "/reports/qty-variance-cost-variance-report", "/reports/actual-cost-cogs-report", "/reports/delivery-report", "/top-10-inventories", "/days-inventory-outstanding", "/days-payable-outstanding", "/sales-report", "/inventories-report", "/upcoming-inventories", "/account-payable", "/cost-of-goods", "/product-orders-summary", "/ice-cream-orders", "/salmon-orders", "/fruits-and-vegetables"] },
+        { ref: reportsOpen, paths: ["/reports/consolidated-so", "/reports/pmix-report", "/reports/interco-report", "/reports/inventory-movement", "/reports/adoption-rate-tracking", "/reports/wastage-report", "/reports/qty-variance-cost-variance-report", "/reports/actual-cost-cogs-report", "/reports/delivery-report", "/reports/commit-performance", "/top-10-inventories", "/days-inventory-outstanding", "/days-payable-outstanding", "/sales-report", "/inventories-report", "/upcoming-inventories", "/account-payable", "/cost-of-goods", "/product-orders-summary", "/ice-cream-orders", "/salmon-orders", "/fruits-and-vegetables"] },
         { ref: referencesOpen, paths: ["/category-list", "/wip-list", "/menu-categories", "/uom-conversions", "/inventory-categories", "/unit-of-measurements", "/cost-centers"] },
         // Nested ordering sections
         { ref: regularOpen, paths: ["/store-orders", "/orders-approval", "/cs-approvals"] },
@@ -1130,6 +1131,7 @@ watchEffect(() => {
                 <div :style="{ order: getMenuOrder('reports.pmix') }" class="w-full"><NavLink v-if="hasAccess('view pmix report') && isMenuActive('reports.pmix')" href="/reports/pmix-report" :icon="ChartColumnBig" :is-active="isPathActive('/reports/pmix-report')">{{ menuLabel('reports.pmix', 'PMIX Report') }}</NavLink></div>
                 <div :style="{ order: getMenuOrder('reports.wastage') }" class="w-full"><NavLink v-if="hasAccess('view wastage report') && isMenuActive('reports.wastage')" href="/reports/wastage-report" :icon="Trash2" :is-active="isPathActive('/reports/wastage-report')">{{ menuLabel('reports.wastage', 'Wastage Report') }}</NavLink></div>
                 <div :style="{ order: getMenuOrder('reports.delivery') }" class="w-full"><NavLink v-if="hasAccess('view delivery report') && isMenuActive('reports.delivery')" href="/reports/delivery-report" :icon="Truck" :is-active="isPathActive('/reports/delivery-report')">{{ menuLabel('reports.delivery', 'Delivery Report') }}</NavLink></div>
+                <div :style="{ order: getMenuOrder('reports.commit-performance') }" class="w-full"><NavLink v-if="hasAccess('view commit performance report') && isMenuActive('reports.commit-performance')" href="/reports/commit-performance" :icon="ClipboardCheck" :is-active="isPathActive('/reports/commit-performance')">{{ menuLabel('reports.commit-performance', 'Commit Performance') }}</NavLink></div>
                 <div :style="{ order: getMenuOrder('reports.qty-variance') }" class="w-full"><NavLink v-if="hasAccess('view qty variance cost variance report') && isMenuActive('reports.qty-variance')" href="/reports/qty-variance-cost-variance-report" :icon="ChartColumnBig" :is-active="isPathActive('/reports/qty-variance-cost-variance-report')">{{ menuLabel('reports.qty-variance', 'Qty Variance / Cost Variance Report') }}</NavLink></div>
                 <div :style="{ order: getMenuOrder('reports.actual-cost-cogs') }" class="w-full"><NavLink v-if="hasAccess('view actual cost cogs report') && isMenuActive('reports.actual-cost-cogs')" href="/reports/actual-cost-cogs-report" :icon="Calculator" :is-active="isPathActive('/reports/actual-cost-cogs-report')">{{ menuLabel('reports.actual-cost-cogs', 'Actual Cost / COGS Report') }}</NavLink></div>
                 <div :style="{ order: getMenuOrder('reports.interco') }" class="w-full"><NavLink v-if="hasAccess('view interco report') && isMenuActive('reports.interco')" href="/reports/interco-report" :icon="Truck" :is-active="isPathActive('/reports/interco-report')">{{ menuLabel('reports.interco', 'Interco Report') }}</NavLink></div>

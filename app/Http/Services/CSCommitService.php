@@ -140,8 +140,14 @@ class CSCommitService extends OrderApprovalService // Assuming OrderApprovalServ
 
     public function commitOrder(array $data)
     {
-        DB::beginTransaction();
         $storeOrder = StoreOrder::findOrFail($data['id']);
+
+        if ($storeOrder->store_order_items()->whereNotNull('auto_committed_at')->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['error' => AutoCommitService::LOCKED_MESSAGE]);
+        }
+
+        DB::beginTransaction();
+        AutoCommitService::fixDeadline($storeOrder);
         $storeOrder->update([
             'order_status' => OrderStatus::COMMITTED->value,
             'commiter_id' => Auth::user()->id,
@@ -154,6 +160,7 @@ class CSCommitService extends OrderApprovalService // Assuming OrderApprovalServ
                 'total_cost' => $item['total_cost'],
                 'quantity_commited' => $item['quantity_approved'],
             ]);
+            $orderedItem->markAsCommittedBy(Auth::id());
 
             // Re-enabled this line as per your new requirement.
             // It now creates a 'pending' receive date entry when committed.

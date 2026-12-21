@@ -18,6 +18,92 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'CS Mass Commits',
+        type: 'new',
+        title: 'Auto-Commit: orders CS has not committed by the commit cutoff are committed by the system',
+        summary:
+            'Before, an order nobody committed stayed open and the store had to follow it up. Now an approved order that CS has not finished committing by its commit cutoff is committed by the system, so the delivery and the receiving can go on. The cutoff is 11:59 PM, 1 day before the delivery, and it can be changed for each ordering template.',
+        steps: [
+            'The store places its order and the order is approved.',
+            'CS commits it in CS Mass Commits before the cutoff. The page shows which orders are not fully committed and the date and time of their cutoff.',
+            'After the cutoff, the system commits the items that are left, at the quantity already on each item.',
+            'The store receives the order in Inbound Orders as usual.',
+        ],
+        rules: [
+            'The order must be approved first. An order that is still waiting in Mass Orders Approval is never auto-committed.',
+            'It covers every ordering template that CS commits. CPO, AO, EO, ALOC and Fruits and Vegetables have no CS commit, so they are not covered.',
+            'It applies to orders placed after this update. Older orders are not changed.',
+            'What CS committed before the cutoff stays as it is. Only the items that are left are auto-committed.',
+            'Auto-committed quantities are marked AUTO in CS Mass Commits. CS can no longer change them, in the table or with Confirm All Commits.',
+            'If an order reaches CS close to the cutoff or after it, CS still has at least 4 hours to commit it before the system does.',
+            'If the quantity committed is not the quantity ordered, the store gets the same commit variance email as when CS commits it.',
+            'In Ordering Template Approval, under Auto-Commit, a user who may edit that page can switch it on or off for each template and change the days before delivery, the time and the minimum hours. A new cutoff applies to orders CS has not started committing.',
+        ],
+        affects: 'CS users who commit orders, stores that wait for them, and users who set up Ordering Template Approval.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Commit Performance',
+        type: 'new',
+        title: 'Commit Performance: how many store orders CS committed on time',
+        summary:
+            'A new report under Reports shows how many of the orders of the stores were committed by CS before the commit cutoff, and how many the system had to auto-commit. It shows the rate against a target, and which week, ordering template, store and team the late ones came from.',
+        steps: [
+            'Open Reports, then Commit Performance.',
+            'Choose the delivery dates, and the ordering templates or stores if you want only some of them.',
+            'Read the Commit Rate, then click By Week, By Ordering Template, By Store or By Team.',
+            'Click a result, such as Partly Auto-Committed, to list only its orders. Export to Excel downloads the same figures and orders.',
+        ],
+        rules: [
+            'Commit Rate is the orders CS committed in full before the cutoff, divided by all the orders whose commit was due. Example: 45 of 50 orders is 90.0000%.',
+            'Each order whose commit was due is On Time, Partly Auto-Committed, Fully Auto-Committed or Not Committed on Time.',
+            'An order placed or approved too close to the cutoff is shown as Reached CS Too Late and is not counted against CS.',
+            'An order that is not approved yet is shown as Waiting for Approval and is not counted against CS. The report says how many of them are already past the cutoff.',
+            'The result of an order does not change when it is confirmed again later or when the cutoff of its template is changed.',
+            'It names the team whose items were late (Finished Goods, Control or Others), not a person.',
+            'Only orders placed after this update are counted, because there is no reliable record of when older orders were committed.',
+            'The target is typed in Ordering Template Approval, under Auto-Commit. Each entity has its own, and no target is set at the start.',
+            'Users need the permission "view commit performance report" to open it and "export commit performance report" to download it. They see only their assigned stores.',
+        ],
+        affects: 'Managers and CS teams who follow up on commits.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Email Notifications',
+        type: 'new',
+        title: 'Orders waiting for approval: approvers are reminded by email before the delivery',
+        summary:
+            'An order that is not approved is not delivered, and the store may run out of stock. Approvers can now get an email that lists the orders still waiting for them when the delivery date is close. It is switched off until a user turns it on in Email Notifications.',
+        steps: [
+            'Open Email Notifications and check Orders waiting for approval.',
+            'Set how many days before the delivery the reminders start, and one or two times of the day. They start as 2 days before, at 9:00 AM and 4:00 PM.',
+            'Save. The first email goes out at the next of those times.',
+        ],
+        rules: [
+            'The email goes to the login email of each active user whose role can approve the level the order is waiting for, for the stores assigned to that user only.',
+            'The admin role is not counted as an approver.',
+            'Each approver gets one email that lists all their waiting orders, with the delivery date, store, ordering template, order number and approval level.',
+            'It is sent again at each set time until the order is approved or rejected, or its delivery date has passed.',
+            'The reminder never approves an order. The approver still decides in Mass Orders Approval.',
+        ],
+        affects: 'Approvers of mass orders, and users who manage Email Notifications.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'CS Mass Commits',
+        type: 'improved',
+        title: 'Confirm All Commits no longer commits orders that are not approved',
+        summary:
+            'Before, Confirm All Commits also committed orders that were still waiting for approval, and rejected ones. Now it commits approved orders only.',
+        rules: [
+            'An order that is still pending stays in Mass Orders Approval until it is approved. CS can commit it after that.',
+            'A rejected order stays rejected.',
+            'When a store edits its order in Mass Orders, the items are no longer marked as committed. Only CS or the auto-commit marks them.',
+        ],
+        affects: 'CS users who commit orders, and mass order approvers.',
+    },
+    {
+        date: '2026-12-21',
         module: 'Wastage Record',
         type: 'improved',
         title: 'Export to Excel on Wastage Record now downloads the list',

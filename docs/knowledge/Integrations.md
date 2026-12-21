@@ -88,12 +88,25 @@ Store Branches validates each), never to the four store emails above. Recipients
 not a permission: every admin gets each new permission on deploy. A Mailable's public property is view data
 and overrides a `with` key of the same name.
 
+The **approval reminder email** (2026-12-21): switch `notification_mail.approval_reminder_enabled`, off by default, with
+days before the delivery (0-14, default 2) and one or two times a day (9:00 AM, 4:00 PM). `orders:remind-approvers`
+(`OrderApprovalReminderService`) mails each approver the `pending` mass orders they can decide **now**
+(`MassOrderApprovalLevelService::decisionLevel()`, their assigned stores, delivery from today to the set days ahead), one
+email per entity, at their login email. The admin role does not count as an approver, as on Ordering Template Approval; an
+order nobody can be reminded of is a warning in the log. Each time of day is taken once by an atomic update of
+`notification_mail.approval_reminder_last_slot`, and saving the switch or the times takes the slot already passed, so
+turning it on at 10:00 AM does not send the 9:00 AM email. Tests: `AutoCommitTest`.
+
 ## Deployment platform
 
 Azure App Service (Linux, nginx + php-fpm). [startup.sh](../../startup.sh) maps nginx to `public/`,
 tunes php-fpm worker limits, ensures the `storage:link` symlink, runs migrations and the permission
 seeder, and starts the imports worker and reconciler. [default.conf](../../default.conf) and
 [web.config](../../web.config) hold the server configs.
+
+Nothing runs Laravel's scheduler in production: every repeating task is a background loop in `startup.sh` guarded by
+`flock` (imports reconcile, POS sales sync, and since 2026-12-21 orders-watch: `orders:auto-commit` and
+`orders:remind-approvers` every 2 minutes, log `storage/logs/orders-watch.log`). A `Schedule::` line alone never runs there.
 
 **Nothing slow may run in the foreground of `startup.sh`.** Azure starts php-fpm only when the script ends, but
 nginx answers from the first second and Azure sends visitors to the new container at once, so the whole

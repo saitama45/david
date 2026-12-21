@@ -73,6 +73,7 @@ use App\Http\Controllers\IntercoApprovalController;
 use App\Http\Controllers\IntercoReceivingController;
 use App\Http\Controllers\IntercoReportController;
 use App\Http\Controllers\PMIXReportController;
+use App\Http\Controllers\CommitPerformanceController;
 use App\Http\Controllers\DeliveryReportController;
 use App\Http\Controllers\StoreTransactionApprovalController;
 use App\Http\Controllers\StoreTransactionController;
@@ -221,6 +222,8 @@ Route::middleware('auth')
             Route::middleware('permission:export pmix report')->get('/pmix-report/export', [PMIXReportController::class, 'export'])->name('reports.pmix-report.export');
             Route::middleware('permission:view delivery report')->get('/delivery-report', [DeliveryReportController::class, 'index'])->name('reports.delivery-report.index');
             Route::middleware('permission:export delivery report')->get('/delivery-report/export', [DeliveryReportController::class, 'export'])->name('reports.delivery-report.export');
+            Route::middleware('permission:view commit performance report')->get('/commit-performance', [CommitPerformanceController::class, 'index'])->name('reports.commit-performance.index');
+            Route::middleware('permission:export commit performance report')->get('/commit-performance/export', [CommitPerformanceController::class, 'export'])->name('reports.commit-performance.export');
             Route::middleware('permission:view wastage report')->get('/wastage-report', [WastageReportController::class, 'index'])->name('reports.wastage-report.index');
             Route::middleware('permission:export wastage report')->get('/wastage-report/export', [WastageReportController::class, 'export'])->name('reports.wastage-report.export');
             Route::middleware('permission:view qty variance cost variance report')->get('/qty-variance-cost-variance-report', [QtyVarianceCostVarianceReportController::class, 'index'])->name('reports.qty-variance-cost-variance-report.index');
@@ -1195,6 +1198,7 @@ Route::middleware('auth')
         Route::controller(OrderingTemplateApprovalController::class)->name('ordering-template-approval.')->prefix('ordering-template-approval')->group(function () {
             Route::middleware('permission:view ordering template approval')->get('/', 'index')->name('index');
             Route::middleware('permission:edit ordering template approval')->post('/update/{supplier}', 'update')->name('update');
+            Route::middleware('permission:edit ordering template approval')->post('/commit-target', 'updateTarget')->name('commit-target');
         });
 
         // Manage Knowledge Base Articles (Admin Side)

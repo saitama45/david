@@ -80,6 +80,7 @@ class SidebarManagementController extends Controller
         ['menu_key' => 'reports.pmix',                        'parent_key' => 'reports', 'default_label' => 'PMIX Report',                         'level' => 1],
         ['menu_key' => 'reports.wastage',                     'parent_key' => 'reports', 'default_label' => 'Wastage Report',                      'level' => 1],
         ['menu_key' => 'reports.delivery',                    'parent_key' => 'reports', 'default_label' => 'Delivery Report',                     'level' => 1],
+        ['menu_key' => 'reports.commit-performance',          'parent_key' => 'reports', 'default_label' => 'Commit Performance',                  'level' => 1],
         ['menu_key' => 'reports.qty-variance',                'parent_key' => 'reports', 'default_label' => 'Qty Variance / Cost Variance Report', 'level' => 1],
         ['menu_key' => 'reports.actual-cost-cogs',            'parent_key' => 'reports', 'default_label' => 'Actual Cost / COGS Report',           'level' => 1],
         ['menu_key' => 'reports.interco',                     'parent_key' => 'reports', 'default_label' => 'Interco Report',                      'level' => 1],

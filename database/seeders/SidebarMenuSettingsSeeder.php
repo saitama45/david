@@ -115,6 +115,7 @@ class SidebarMenuSettingsSeeder extends Seeder
             ['menu_key' => 'reports.ice-cream-orders',             'parent_key' => 'reports', 'sort_order' => 18],
             ['menu_key' => 'reports.salmon-orders',                'parent_key' => 'reports', 'sort_order' => 19],
             ['menu_key' => 'reports.fruits-and-vegetables',        'parent_key' => 'reports', 'sort_order' => 20],
+            ['menu_key' => 'reports.commit-performance',           'parent_key' => 'reports', 'sort_order' => 21],
 
             // --- References children ---
             ['menu_key' => 'references.categories',          'parent_key' => 'references', 'sort_order' => 0],

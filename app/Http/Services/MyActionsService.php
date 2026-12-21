@@ -90,9 +90,10 @@ class MyActionsService
                                 'reference' => $order->interco_number ?: $order->order_number,
                                 'date' => substr((string) $order->order_date, 0, 10),
                                 'waiting_since' => $since ? Carbon::parse($since)->toIso8601String() : null,
-                                'deadline' => in_array($key, ['fg_commit', 'other_commit', 'dts_commit'])
-                                    ? Carbon::parse($order->order_date)->subDay()->endOfDay()->format('Y-m-d H:i:s')
-                                    : ($key === 'receive' && $order->supplier?->supplier_code !== 'CPO' ? Carbon::parse($order->order_date)->endOfDay()->format('Y-m-d H:i:s') : null),
+                                // CS's commit cutoff is the template's (Ordering Template Approval).
+                                'deadline' => in_array($key, ['fg_commit', 'other_commit'])
+                                    ? AutoCommitService::csDeadline($order)->timezone('Asia/Manila')->format('Y-m-d H:i:s')
+                                    : ($key === 'dts_commit' ? Carbon::parse($order->order_date)->subDay()->endOfDay()->format('Y-m-d H:i:s') : ($key === 'receive' && $order->supplier?->supplier_code !== 'CPO' ? Carbon::parse($order->order_date)->endOfDay()->format('Y-m-d H:i:s') : null)),
                             ];
                             $task = $this->guidance->task($user, $key, $context);
                             $task['url'] = $this->orderUrl($user, $key, $order) ?? $task['url'];

@@ -43,6 +43,15 @@ Schedule::command('rule-exceptions:expire')
     ->everyFifteenMinutes()
     ->withoutOverlapping(15);
 
+// Commit the orders CS missed by their commit cutoff, and remind approvers of orders still waiting.
+// startup.sh runs both on Azure, where no scheduler does; each is safe to run twice.
+Schedule::command('orders:auto-commit')
+    ->everyTwoMinutes()
+    ->withoutOverlapping(15);
+Schedule::command('orders:remind-approvers')
+    ->everyTwoMinutes()
+    ->withoutOverlapping(15);
+
 // Clear orphaned 'processing' rows and dispatch the next pending import, so a
 // crashed worker cannot leave the queue blocked indefinitely.
 Schedule::command('imports:reconcile --apply')

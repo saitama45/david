@@ -33,18 +33,22 @@ use Illuminate\Support\Facades\Storage; // Ensure Storage facade is used
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\Log;
+use App\Http\Services\AutoCommitService;
 use Illuminate\Support\Facades\Validator;
 
 class OrderReceivingController extends Controller
 {
     protected $orderReceivingService;
 
-    public function __construct(OrderReceivingService $orderReceivingService)
+    public function __construct(OrderReceivingService $orderReceivingService, private AutoCommitService $autoCommit)
     {
         $this->orderReceivingService = $orderReceivingService;
     }
     public function index()
     {
+        // An order CS did not commit in time is listed even if the background check has not run.
+        $this->autoCommit->runDueForList();
+
         $currentFilter = request('currentFilter') ?? 'all';
         $data = $this->orderReceivingService->getOrdersList($currentFilter);
 
@@ -71,6 +75,7 @@ class OrderReceivingController extends Controller
     public function show($id)
     {
         set_time_limit(0);
+        $this->autoCommit->runDueForPage(['order_ids' => StoreOrder::where('order_number', $id)->pluck('id')->all()]);
         $order = $this->orderReceivingService->getOrderDetails($id);
 
         // Orders that reach receiving without passing through a commit (approved, partially

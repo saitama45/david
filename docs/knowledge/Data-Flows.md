@@ -297,6 +297,49 @@ too. Now:
   `received` row. It cuts across the status tabs and is not part of the ALL count. Each listed order
   carries `unposted_receipts_count`, which the list shows as a "For Final Receive All" marker.
 
+## Auto-commit and Commit Performance
+
+Asked by the business on 2026-12-21: if CS has not committed by the day before the delivery, the system commits,
+and a KPI shows how often CS did it on time. Confirmed answers: cutoff 11:59 PM one day before; **the order must be
+approved** (no auto-approve, approvers get a reminder email instead); **CS cannot edit an auto-committed line**; every
+template subject to a CS commit.
+
+**The rule** (`AutoCommitService`, one place):
+
+- Per template on Ordering Template Approval (Auto-Commit card, templates with `Supplier::hasCsCommit()`):
+  `suppliers.auto_commit_from` (the moment it was turned on, null = off; applies to orders placed since, as
+  `cs_commit_required_from` does), `auto_commit_days_before` (0-14), `auto_commit_time` ("H:i", Manila, to the end of the
+  minute), `auto_commit_min_hours` (0-72). `Supplier::creating` turns it on for a new template with a CS commit.
+- `commitsAt()` = the later of the cutoff and `readyAt()` (last approval, else created) + the minimum hours. An order that
+  reached CS with less than that left is **short notice**: committed late, and never counted against CS.
+- `runDue()` takes `mass regular` orders `approved` / `partial_committed`, commits the lines with neither `committed_by`
+  nor `auto_committed_at` at the `quantity_commited` already on them (the approved quantity), and sets the order
+  `committed` with its receiving rows (`ensureReceivingPlaceholders()`). Row lock + status re-check in a transaction. It
+  uses query updates on purpose: a page visit may trigger it, and the audit trail must not name that visitor.
+- `fixDeadline()` stores `commit_deadline_at` / `commit_short_notice` on the order at its **first** commit, so changing a
+  template's cutoff never rewrites past results.
+- **Who runs it:** `orders:auto-commit` every 2 minutes in `startup.sh`'s orders-watch loop (also in
+  `routes/console.php` for a host with a scheduler); plus the pages themselves (`runDueForPage()` in CS Mass Commits for
+  the dates shown and before every CS write, `runDueForList()` in Inbound Orders and the report, once a minute per
+  entity), so a host with no background process (the Test site) still holds the cutoff.
+- The commit variance email goes out for auto-committed lines too.
+
+**CS Mass Commits**: the grid sends `auto_<brand_code>` per cell (AUTO badge, read-only), `commitCutoffs` lists when the
+open orders will be committed. Confirm All now takes only `approved` / `partial_committed` / `committed` orders: it used to
+commit pending and rejected ones. A store's edit in Mass Orders no longer stamps `committed_by` on templates with a CS
+commit; it made uncommitted lines look committed.
+
+**Commit Performance** (`/reports/commit-performance`, `CommitPerformanceService`): orders placed since
+`settings.commit_performance.tracked_from` (set by the migration: earlier orders have no reliable marks), by delivery date,
+the user's stores. Result per order, and per team from that team's lines: `on_time`, `partly_auto`, `fully_auto`, `missed`
+(cutoff passed with no auto-commit: switch off, or received first), and outside the rate `waiting`, `late_to_cs` (short
+notice), `waiting_approval`. Commit Rate = on time / the first four. Teams follow the edit permissions
+(`userCanEditCommit()`): CONTROL classification, else finished goods category, else Others. It names a team, never a
+person. Lines with `quantity_ordered` 0 (unlisted receipts) are left out. Target: `commit_performance.target.entity_<id>`,
+typed on Ordering Template Approval, blank by default. The Adoption Rate's commit indicator is unchanged (always Yes).
+
+**Approval reminder**: see [Integrations.md](Integrations.md#mail).
+
 ## Wastage and Month End Count approval levels
 
 Both modules take **0, 1 or 2 approval levels, saved per entity** (2026-12-21; Rachelle asked to switch

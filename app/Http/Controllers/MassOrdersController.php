@@ -636,11 +636,14 @@ class MassOrdersController extends Controller
 
                 // After the order and its items are updated by the service,
                 // update the approved and committed quantities for mass orders.
+                // Saving an order is not a commit: a template CS commits stays uncommitted, or
+                // the store's own edit would count as CS having committed it.
+                $waitsForCs = Supplier::hasCsCommit($order->supplier?->supplier_code);
                 $order->storeOrderItems()->update([
                     'quantity_approved' => \Illuminate\Support\Facades\DB::raw('quantity_ordered'),
                     'quantity_commited' => \Illuminate\Support\Facades\DB::raw('quantity_ordered'),
-                    'committed_by' => \Illuminate\Support\Facades\Auth::id(),
-                    'committed_date' => now(),
+                    'committed_by' => $waitsForCs ? null : \Illuminate\Support\Facades\Auth::id(),
+                    'committed_date' => $waitsForCs ? null : now(),
                 ]);
 
                 if ($usesException) {

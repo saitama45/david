@@ -26,7 +26,11 @@
                     <td style="padding:20px 24px 8px;font-size:14px;line-height:1.5;">
                         <p style="margin:0 0 12px;">Hello {{ $storeName ?? 'Team' }},</p>
                         <p style="margin:0 0 12px;">
+                            @if ($committedBy)
                             CS committed the item(s) below at a quantity <strong>different from what your store ordered</strong>.
+                            @else
+                            The item(s) below were committed automatically after the commit cutoff, at a quantity <strong>different from what your store ordered</strong>.
+                            @endif
                             Your delivery will follow the committed quantity. Only the items with a variance are listed.
                         </p>
                         <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;margin:0 0 8px;">

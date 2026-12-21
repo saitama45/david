@@ -42,7 +42,12 @@ class StoreOrderItem extends Model implements Auditable
     ];
 
     protected $casts = [
-        'total_cost' => 'decimal:2'
+        'total_cost' => 'decimal:2',
+        // When CS first committed the line, and when the system did because CS had not by the
+        // commit cutoff (AutoCommitService). Never both. committed_date moves with every Confirm
+        // All, so the Commit Performance report reads these instead.
+        'cs_committed_at' => 'datetime',
+        'auto_committed_at' => 'datetime',
     ];
 
 
@@ -226,6 +231,17 @@ class StoreOrderItem extends Model implements Auditable
         return $this->committed_by == $userId;
     }
 
+    /** Committed by CS, or by the system after the commit cutoff (which leaves no committer). */
+    public function isCommitted(): bool
+    {
+        return $this->committed_by !== null || $this->auto_committed_at !== null;
+    }
+
+    public function scopeCommitted($query)
+    {
+        return $query->where(fn ($q) => $q->whereNotNull('committed_by')->orWhereNotNull('auto_committed_at'));
+    }
+
     /**
      * Mark this item as committed by a user
      */
@@ -233,6 +249,7 @@ class StoreOrderItem extends Model implements Auditable
     {
         $this->committed_by = $userId;
         $this->committed_date = now();
+        $this->cs_committed_at ??= $this->committed_date;
         $this->save();
     }
 
@@ -243,6 +260,7 @@ class StoreOrderItem extends Model implements Auditable
     {
         $this->committed_by = null;
         $this->committed_date = null;
+        $this->cs_committed_at = null;
         $this->save();
     }
 

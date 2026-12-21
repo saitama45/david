@@ -34,7 +34,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Store ordering (regular / mass / DTS / interco / emergency / F&V / ice cream), approval matrices,
   receiving, wastage, month-end counts, stock adjustments, cost and inventory reporting.
 - Ingests sales and masterfile data (POS, SAP) through queued Excel imports.
-- Scale: ~90 page modules, 106 module controllers (121 files incl. `Auth/` and `Api/`), 72 models, 159 migrations, 574 routes.
+- Scale: ~91 page modules, 107 module controllers (122 files incl. `Auth/` and `Api/`), 72 models, 159 migrations, 574 routes.
 
 ## Architecture
 
@@ -212,6 +212,16 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   by sidebar `menu_key`, entity null = all). `CheckSidebarMenuActive::menuKeyFor()` maps a route to its module,
   falling back to its `.index` page, so `orders-receiving.show` shows Inbound Orders' banner; a page missing
   from that `ROUTE_MAP` gets none. No delete: switched off or `ends_on`.
+- **An approved mass order CS has not committed by its commit cutoff is auto-committed** (since 2026-12-21,
+  `AutoCommitService`, per template on Ordering Template Approval: `suppliers.auto_commit_from` + days before, time,
+  minimum hours; default 1 day before, 11:59 PM, 4 hours; a new template starts on). Never a pending order. The line keeps
+  `auto_committed_at`, has **no** `committed_by`, and CS can never change it: ask `StoreOrderItem::isCommitted()` /
+  `->committed()`, never `committed_by` alone, and a new CS edit path must refuse such a line. Reports > Commit Performance
+  (`CommitPerformanceService`) reads only marks that never move: `cs_committed_at` (first commit; `committed_date` is
+  re-stamped by every Confirm All), `auto_committed_at` and `store_orders.commit_deadline_at` (fixed at the first commit).
+  Get a CS deadline from `AutoCommitService`, never a hard-coded "1 day before". `orders:auto-commit` and
+  `orders:remind-approvers` run in `startup.sh`'s orders-watch loop: production has no Laravel scheduler.
+  Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#auto-commit-and-commit-performance).
 - **Placing a CPO order needs the CPO template assigned to the user** (`user_suppliers`), on top of
   `create cpo orders`, as Mass Orders did; the role grant was data-migrated from CPO users' roles.
   **Each entity has its own CPO** (since 2026-12-07 a supplier code is unique per entity, and

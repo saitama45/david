@@ -6,6 +6,7 @@ use App\Exports\CSMassCommitsExport;
 use App\Models\StoreBranch;
 use App\Models\Supplier;
 use App\Models\StoreOrder;
+use App\Http\Services\AutoCommitService;
 use App\Http\Services\NotificationMailService;
 use App\Http\Services\OrderReceivingService;
 use App\Jobs\SendCommitVarianceEmails;
@@ -22,6 +23,7 @@ class CSMassCommitsController extends Controller
     public function __construct(
         private CommitUomChangeService $uomChangeService,
         private OrderReceivingService $orderReceiving,
+        private AutoCommitService $autoCommit,
     ) {
     }
 
@@ -32,6 +34,9 @@ class CSMassCommitsController extends Controller
         $orderDate = $request->input('order_date', Carbon::today()->format('Y-m-d'));
         $supplierCode = $request->input('supplier_id', 'all');
         $categoryFilter = $request->input('category', 'all');
+
+        // An order past its commit cutoff is shown as auto-committed, never as still open.
+        $this->commitDue([$orderDate]);
 
         $userSuppliers = $user->suppliers()->get();
         $suppliers = $userSuppliers->map(function ($supplier) {
@@ -107,7 +112,40 @@ class CSMassCommitsController extends Controller
             ],
             'availableCategories' => $availableCategories,
             'uomOptions' => $uomOptions,
+            'commitCutoffs' => $this->commitCutoffs($orders),
         ]);
+    }
+
+    /**
+     * Auto-commit what is past its cutoff on these dates before CS sees or changes it, so nothing
+     * can be committed late while the background check has not come round yet.
+     */
+    private function commitDue(array $orderDates): void
+    {
+        $this->autoCommit->runDueForPage(['order_dates' => collect($orderDates)
+            ->map(fn ($date) => Carbon::parse($date)->toDateString())->unique()->values()->all()]);
+    }
+
+    /**
+     * When the orders on the page that CS has not finished will be auto-committed: one entry per
+     * template and moment.
+     */
+    private function commitCutoffs(Collection $orders): array
+    {
+        $orders->loadMissing('supplier');
+
+        return $orders
+            ->filter(fn (StoreOrder $order) => in_array($order->order_status, ['approved', 'partial_committed'], true)
+                && AutoCommitService::covers($order))
+            ->map(fn (StoreOrder $order) => [
+                'template' => $order->supplier->supplier_code,
+                'at' => AutoCommitService::commitsAt($order)->timezone('Asia/Manila')->format('M j, Y g:i A'),
+            ])
+            ->groupBy(fn (array $cutoff) => implode('|', $cutoff))
+            ->map(fn (Collection $same) => $same->first() + ['orders' => $same->count()])
+            ->sortBy('template')
+            ->values()
+            ->all();
     }
 
     public function export(Request $request)
@@ -211,7 +249,7 @@ class CSMassCommitsController extends Controller
             \Illuminate\Support\Facades\DB::raw('MAX(store_order_items.updated_at) as updated_at'),
             \Illuminate\Support\Facades\DB::raw('MAX(CAST(store_order_items.uom_change_history AS NVARCHAR(MAX))) as uom_change_history'),
             // The UoM may only change while every branch behind this row is still uncommitted.
-            \Illuminate\Support\Facades\DB::raw("MAX(CASE WHEN store_order_items.committed_by IS NOT NULL OR store_orders.order_status IN ('committed', 'received', 'incomplete') THEN 1 ELSE 0 END) as uom_locked"),
+            \Illuminate\Support\Facades\DB::raw("MAX(CASE WHEN store_order_items.committed_by IS NOT NULL OR store_order_items.auto_committed_at IS NOT NULL OR store_orders.order_status IN ('committed', 'received', 'incomplete') THEN 1 ELSE 0 END) as uom_locked"),
         ];
 
         // Dynamic Pivot Columns
@@ -223,6 +261,9 @@ class CSMassCommitsController extends Controller
             $bindings[] = $code;
             // Check if record exists for this branch
             $selects[] = \Illuminate\Support\Facades\DB::raw("MAX(CASE WHEN store_branches.brand_code = ? THEN 1 ELSE 0 END) as [exists_{$code}]");
+            $bindings[] = $code;
+            // Auto-committed after the commit cutoff: CS can no longer change it.
+            $selects[] = \Illuminate\Support\Facades\DB::raw("MAX(CASE WHEN store_branches.brand_code = ? AND store_order_items.auto_committed_at IS NOT NULL THEN 1 ELSE 0 END) as [auto_{$code}]");
             $bindings[] = $code;
         }
 
@@ -387,6 +428,8 @@ class CSMassCommitsController extends Controller
             'supplier_id' => 'required|string|exists:suppliers,supplier_code',
         ]);
 
+        $this->commitDue([$validated['order_date']]);
+
         return $this->performUpdate($validated);
     }
 
@@ -400,6 +443,8 @@ class CSMassCommitsController extends Controller
             'updates.*.new_quantity' => 'required|numeric|min:0',
             'updates.*.supplier_id' => 'required|string|exists:suppliers,supplier_code',
         ]);
+
+        $this->commitDue(array_column($validated['updates'], 'order_date'));
 
         $results = [];
         $errors = [];
@@ -458,6 +503,10 @@ class CSMassCommitsController extends Controller
             return response()->json(['message' => 'Cannot edit. Order is already ' . $orderStatus . '.'], 422);
         }
 
+        if ($orderItem->auto_committed_at !== null) {
+            return response()->json(['message' => AutoCommitService::LOCKED_MESSAGE], 422);
+        }
+
         $orderItem->update(['quantity_commited' => $data['new_quantity']]);
 
         return redirect()->back()->with('success', 'Commit quantity updated successfully.');
@@ -496,6 +545,7 @@ class CSMassCommitsController extends Controller
         ]);
 
         $user = Auth::user();
+        $this->commitDue([$validated['order_date']]);
 
         // The same category/classification gate that guards quantity edits also guards UoM changes.
         $supplierItem = \App\Models\SupplierItems::where('ItemCode', $validated['item_code'])
@@ -551,6 +601,7 @@ class CSMassCommitsController extends Controller
 
         $user = Auth::user();
         $user->load('store_branches', 'suppliers');
+        $this->commitDue([$validated['order_date']]);
 
         \Log::info('CS Mass Commits - User permissions loaded', [
             'can_edit_finished_good_commits' => $user->can('edit finished good commits'),
@@ -566,7 +617,8 @@ class CSMassCommitsController extends Controller
         $query = StoreOrder::query()
             ->whereDate('order_date', $validated['order_date'])
             ->whereIn('store_branch_id', $userBranchIds)
-            ->whereNotIn('order_status', ['received', 'incomplete']);
+            // Approved orders only: CS never commits one still waiting for approval, or rejected.
+            ->whereIn('order_status', ['approved', 'partial_committed', 'committed']);
 
         // If a specific supplier is chosen, filter by it. Otherwise, filter by all user's assigned suppliers.
         if ($validated['supplier_id'] !== 'all') {
@@ -595,6 +647,7 @@ class CSMassCommitsController extends Controller
         $updatedItemsCount = 0;
         $skippedItemsCount = 0;
         $revokedItemsCount = 0;
+        $autoCommittedItemsCount = 0;
         $varianceLines = [];
 
         if ($ordersToCommit->count() > 0) {
@@ -639,7 +692,13 @@ class CSMassCommitsController extends Controller
 
                 foreach ($order->store_order_items as $item) {
                     $itemCount++;
-                    
+
+                    // Missed the commit cutoff: it stays as the system committed it.
+                    if ($item->auto_committed_at !== null) {
+                        $autoCommittedItemsCount++;
+                        continue;
+                    }
+
                     $cleanCode = strtoupper(trim($item->item_code));
                     $cleanUom = strtoupper(trim($item->uom));
 
@@ -717,6 +776,9 @@ class CSMassCommitsController extends Controller
                 // Always run this if we iterated, just to be safe, but definitely if updates occurred.
                 if ($orderHasUpdates || $itemCount > 0) {
                     $oldStatus = $order->order_status;
+                    if ($orderHasUpdates) {
+                        AutoCommitService::fixDeadline($order);
+                    }
                     $order->updateOrderStatusBasedOnCommits();
 
                     \Log::info('CS Mass Commits - Order status updated', [
@@ -772,6 +834,9 @@ class CSMassCommitsController extends Controller
         }
         if ($revokedItemsCount > 0) {
              $message[] = $revokedItemsCount . ' item(s) corrected (uncommitted)';
+        }
+        if ($autoCommittedItemsCount > 0) {
+            $message[] = $autoCommittedItemsCount . ' item(s) already auto-committed after the cutoff, left as they are';
         }
         if ($skippedItemsCount > 0) {
             $message[] = $skippedItemsCount . ' item(s) skipped due to permissions';

@@ -12,6 +12,7 @@ const props = defineProps({
     settings: { type: Object, required: true },
     encryptions: { type: Array, default: () => ["tls", "ssl", "none"] },
     recipientFields: { type: Array, default: () => [] },
+    maxReminderDays: { type: Number, default: 14 },
 });
 
 const { toast } = useToast();
@@ -27,6 +28,10 @@ const form = useForm({
     password: "",
     commit_variance_enabled: Boolean(props.settings.commit_variance_enabled),
     wastage_approval_enabled: Boolean(props.settings.wastage_approval_enabled),
+    approval_reminder_enabled: Boolean(props.settings.approval_reminder_enabled),
+    approval_reminder_days_before: props.settings.approval_reminder_days_before ?? 2,
+    approval_reminder_time_1: props.settings.approval_reminder_time_1 || "09:00",
+    approval_reminder_time_2: props.settings.approval_reminder_time_2 || "",
 });
 
 const showPassword = ref(false);
@@ -181,8 +186,8 @@ const inputClass = "flex h-10 w-full rounded-md border border-gray-300 bg-white 
                     <span class="text-sm">
                         <span class="block font-semibold text-gray-900">Commit variance</span>
                         <span class="block text-gray-600">
-                            When CS confirms a commit in <strong>CS Mass Commits</strong> (Confirm All) at a quantity different from what the store
-                            ordered, the store gets an email listing <strong>only the items with a variance</strong>: Item Code, Item Name, UOM,
+                            When CS confirms a commit in <strong>CS Mass Commits</strong> (Confirm All), or the system auto-commits an order after its
+                            commit cutoff, at a quantity different from what the store ordered, the store gets an email listing <strong>only the items with a variance</strong>: Item Code, Item Name, UOM,
                             Ordered, Committed and Variance. A quantity already emailed is not emailed again; a changed one is.
                         </span>
                         <span class="mt-2 block text-gray-600">
@@ -208,6 +213,42 @@ const inputClass = "flex h-10 w-full rounded-md border border-gray-300 bg-white 
                         </span>
                     </span>
                 </label>
+
+                <div class="mt-3 rounded-lg border border-gray-200 p-4">
+                    <label class="flex cursor-pointer items-start gap-3">
+                        <input v-model="form.approval_reminder_enabled" type="checkbox" class="mt-1 size-4" data-testid="approval-reminder-switch" />
+                        <span class="text-sm">
+                            <span class="block font-semibold text-gray-900">Orders waiting for approval</span>
+                            <span class="block text-gray-600">
+                                Reminds approvers of the orders still waiting for them in <strong>Mass Orders Approval</strong> when the delivery
+                                date is close. An order that is not approved is not delivered, so the store may run out of stock. The email is
+                                repeated every day, at the times below, until the order is approved or rejected, or its delivery date has passed.
+                            </span>
+                            <span class="mt-2 block text-gray-600">
+                                Sent to the <strong>login email</strong> of each active user whose role approves the level the order waits for,
+                                for their assigned stores only. The admin role is not counted as an approver.
+                            </span>
+                        </span>
+                    </label>
+
+                    <div class="mt-4 grid grid-cols-1 gap-4 pl-7 sm:grid-cols-3">
+                        <div>
+                            <label for="approval_reminder_days_before" class="mb-1 block text-sm font-medium text-gray-700">Start reminding (days before delivery)</label>
+                            <input id="approval_reminder_days_before" v-model.number="form.approval_reminder_days_before" type="number" min="0" :max="maxReminderDays" :disabled="!form.approval_reminder_enabled" :class="[inputClass, !form.approval_reminder_enabled && 'bg-gray-50 text-gray-400']" />
+                            <p v-if="form.errors.approval_reminder_days_before" class="mt-1 text-sm text-red-600">{{ form.errors.approval_reminder_days_before }}</p>
+                        </div>
+                        <div>
+                            <label for="approval_reminder_time_1" class="mb-1 block text-sm font-medium text-gray-700">First reminder</label>
+                            <input id="approval_reminder_time_1" v-model="form.approval_reminder_time_1" type="time" :disabled="!form.approval_reminder_enabled" :class="[inputClass, !form.approval_reminder_enabled && 'bg-gray-50 text-gray-400']" />
+                            <p v-if="form.errors.approval_reminder_time_1" class="mt-1 text-sm text-red-600">{{ form.errors.approval_reminder_time_1 }}</p>
+                        </div>
+                        <div>
+                            <label for="approval_reminder_time_2" class="mb-1 block text-sm font-medium text-gray-700">Second reminder <span class="text-xs text-gray-400">(optional)</span></label>
+                            <input id="approval_reminder_time_2" v-model="form.approval_reminder_time_2" type="time" :disabled="!form.approval_reminder_enabled" :class="[inputClass, !form.approval_reminder_enabled && 'bg-gray-50 text-gray-400']" />
+                            <p v-if="form.errors.approval_reminder_time_2" class="mt-1 text-sm text-red-600">{{ form.errors.approval_reminder_time_2 }}</p>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="flex justify-end">

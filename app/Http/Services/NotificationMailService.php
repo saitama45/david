@@ -3,7 +3,9 @@
 namespace App\Http\Services;
 
 use App\Mail\CommitVarianceMail;
+use App\Mail\OrderApprovalReminderMail;
 use App\Mail\WastageApprovedMail;
+use App\Models\Entity;
 use App\Models\Setting;
 use App\Models\StoreBranch;
 use App\Models\StoreOrder;
@@ -27,6 +29,9 @@ use Throwable;
  *    than the one it ordered (`sendCommitVariance()`), at the store's emails in Store Branches.
  *  - Wastage approved: a wastage of the store got its final approval (`sendWastageApproved()`), at
  *    the store's Wastage Approval Email in Store Branches only.
+ *  - Orders waiting for approval: approvers are reminded of the mass orders still waiting for them
+ *    close to the delivery (`sendApprovalReminder()`), at their own login emails. When and to whom
+ *    is OrderApprovalReminderService's.
  */
 class NotificationMailService
 {
@@ -49,7 +54,14 @@ class NotificationMailService
         'password' => 'notification_mail.password',
         'commit_variance_enabled' => 'notification_mail.commit_variance_enabled',
         'wastage_approval_enabled' => 'notification_mail.wastage_approval_enabled',
+        'approval_reminder_enabled' => 'notification_mail.approval_reminder_enabled',
+        'approval_reminder_days_before' => 'notification_mail.approval_reminder_days_before',
+        'approval_reminder_time_1' => 'notification_mail.approval_reminder_time_1',
+        'approval_reminder_time_2' => 'notification_mail.approval_reminder_time_2',
     ];
+
+    /** The most days before the delivery the approval reminder may start. */
+    public const MAX_REMINDER_DAYS = 14;
 
     /** The Store Branches field that says who is emailed when a wastage of the store is approved. */
     public const WASTAGE_APPROVAL_FIELD = 'wastage_approval_email';
@@ -79,13 +91,17 @@ class NotificationMailService
             'has_password' => Setting::get(self::KEYS['password']) !== null && Setting::get(self::KEYS['password']) !== '',
             'commit_variance_enabled' => (bool) Setting::get(self::KEYS['commit_variance_enabled'], false),
             'wastage_approval_enabled' => (bool) Setting::get(self::KEYS['wastage_approval_enabled'], false),
+            'approval_reminder_enabled' => (bool) Setting::get(self::KEYS['approval_reminder_enabled'], false),
+            'approval_reminder_days_before' => (int) Setting::get(self::KEYS['approval_reminder_days_before'], 2),
+            'approval_reminder_time_1' => (string) Setting::get(self::KEYS['approval_reminder_time_1'], '09:00'),
+            'approval_reminder_time_2' => (string) Setting::get(self::KEYS['approval_reminder_time_2'], '16:00'),
         ];
     }
 
     /**
      * Save the page. A blank password keeps the one saved before.
      *
-     * @param  array{from_name: string, from_address: string, driver: string, host: ?string, port: ?int, encryption: string, username: ?string, password: ?string, commit_variance_enabled: bool, wastage_approval_enabled?: bool}  $data
+     * @param  array{from_name: string, from_address: string, driver: string, host: ?string, port: ?int, encryption: string, username: ?string, password: ?string, commit_variance_enabled: bool, wastage_approval_enabled?: bool, approval_reminder_enabled?: bool, approval_reminder_days_before?: int, approval_reminder_time_1?: string, approval_reminder_time_2?: ?string}  $data
      */
     public function save(array $data): void
     {
@@ -98,6 +114,17 @@ class NotificationMailService
         Setting::set(self::KEYS['username'], trim((string) ($data['username'] ?? '')));
         Setting::set(self::KEYS['commit_variance_enabled'], $data['commit_variance_enabled'] ? '1' : '0', 'boolean');
         Setting::set(self::KEYS['wastage_approval_enabled'], ! empty($data['wastage_approval_enabled']) ? '1' : '0', 'boolean');
+
+        Setting::set(self::KEYS['approval_reminder_enabled'], ! empty($data['approval_reminder_enabled']) ? '1' : '0', 'boolean');
+
+        // Left alone when the caller does not send them.
+        if (isset($data['approval_reminder_days_before'])) {
+            Setting::set(self::KEYS['approval_reminder_days_before'], (int) $data['approval_reminder_days_before'], 'integer');
+        }
+        if (isset($data['approval_reminder_time_1'])) {
+            Setting::set(self::KEYS['approval_reminder_time_1'], $data['approval_reminder_time_1']);
+            Setting::set(self::KEYS['approval_reminder_time_2'], (string) ($data['approval_reminder_time_2'] ?? ''));
+        }
 
         if (($data['password'] ?? '') !== '') {
             Setting::set(self::KEYS['password'], Crypt::encryptString($data['password']));
@@ -118,6 +145,14 @@ class NotificationMailService
         $settings = $this->settings();
 
         return $settings['wastage_approval_enabled'] && $this->hasAccount($settings);
+    }
+
+    /** Whether the approval reminder email is switched on and has an account to send from. */
+    public function approvalReminderEnabled(): bool
+    {
+        $settings = $this->settings();
+
+        return $settings['approval_reminder_enabled'] && $this->hasAccount($settings);
     }
 
     private function hasAccount(array $settings): bool
@@ -348,6 +383,38 @@ class NotificationMailService
                 'wastage_no' => $wastageNo,
                 'error' => $e->getMessage(),
             ]);
+
+            return false;
+        }
+    }
+
+    /**
+     * Email an approver the mass orders waiting for them. Never throws: a mail problem with one
+     * approver must not keep the others from being reminded, so it is logged.
+     *
+     * @param  Collection<int, StoreOrder>  $orders  the orders they can approve now, of one entity
+     * @return bool whether an email was sent
+     */
+    public function sendApprovalReminder(User $approver, Collection $orders, Entity $entity): bool
+    {
+        $recipients = self::splitAddresses((string) $approver->email);
+
+        if ($orders->isEmpty() || $recipients === [] || ! $this->approvalReminderEnabled()) {
+            return false;
+        }
+
+        $settings = $this->settings();
+
+        try {
+            $this->mailer()->to($recipients)->send(
+                (new OrderApprovalReminderMail($approver, $orders, $entity))->from($settings['from_address'], $settings['from_name'])
+            );
+
+            Log::info('Order approval reminder sent.', ['user_id' => $approver->id, 'entity' => $entity->name, 'orders' => $orders->count()]);
+
+            return true;
+        } catch (Throwable $e) {
+            Log::error('Order approval reminder failed.', ['user_id' => $approver->id, 'entity' => $entity->name, 'error' => $e->getMessage()]);
 
             return false;
         }

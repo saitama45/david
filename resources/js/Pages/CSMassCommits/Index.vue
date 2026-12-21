@@ -19,6 +19,8 @@ const props = defineProps({
     permissions: { type: Object, required: true },
     availableCategories: { type: Array, required: true },
     uomOptions: { type: Object, default: () => ({}) },
+    // When the orders CS has not finished will be auto-committed: [{ template, at, orders }].
+    commitCutoffs: { type: Array, default: () => [] },
 });
 
 const { toast } = useToast();
@@ -120,11 +122,25 @@ const isBranchLocked = (brandCode) => {
     return status === 'received' || status === 'incomplete';
 };
 
+// Committed by the system after the commit cutoff: CS can no longer change it.
+const isAutoCommitted = (row, brandCode) => row['auto_' + brandCode] == 1;
+
+const hasAutoCommitted = computed(() =>
+    localReport.value.some((row) => branchHeaders.value.some((header) => isAutoCommitted(row, header.field)))
+);
+
+const cellTitle = (row, brandCode) => {
+    if (row['exists_' + brandCode] != 1) return 'This item does not exist for this store';
+    if (isAutoCommitted(row, brandCode)) return 'Auto-committed after the commit cutoff. CS can no longer change it.';
+    return '';
+};
+
 const isCellDisabled = (row, brandCode) => {
     // If the record doesn't exist for this branch, it's disabled.
     // The backend sends 'exists_BRANDCODE' as 1 or 0 (or "1"/"0").
     // We check if it is loosely equal to 1.
     if (row['exists_' + brandCode] != 1) return true;
+    if (isAutoCommitted(row, brandCode)) return true;
     
     return isBranchLocked(brandCode);
 };
@@ -1088,7 +1104,7 @@ const confirmAllCommits = () => {
                         sortedReport.value.forEach(row => {
                             if (row['exists_' + brand] == 1) {
                                 totalItems++;
-                                if (canUserEditRow(row)) {
+                                if (canUserEditRow(row) || isAutoCommitted(row, brand)) {
                                     committableItems++;
                                 }
                             }
@@ -1304,6 +1320,24 @@ onMounted(() => {
                 </div>
             </TableHeader>
             
+            <div
+                v-if="commitCutoffs.length > 0"
+                class="mb-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+                data-testid="commit-cutoffs"
+            >
+                <p class="font-semibold">Commit these orders before their cutoff. What is left will be auto-committed at its current quantity and locked.</p>
+                <ul class="mt-1 list-disc pl-5">
+                    <li v-for="cutoff in commitCutoffs" :key="`${cutoff.template}-${cutoff.at}`">
+                        {{ cutoff.template }}: {{ cutoff.orders }} {{ cutoff.orders === 1 ? 'order' : 'orders' }} not fully committed, cutoff {{ cutoff.at }}
+                    </li>
+                </ul>
+            </div>
+
+            <div v-if="hasAutoCommitted" class="mb-3 rounded-md border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                Quantities marked <span class="rounded bg-slate-600 px-1 text-[10px] font-bold text-white">AUTO</span> were not committed by the
+                cutoff, so the system committed them. They can no longer be changed.
+            </div>
+
             <div class="mb-2 text-sm text-gray-600">
                 Total Records: {{ sortedReport.length }}
             </div>
@@ -1394,9 +1428,10 @@ onMounted(() => {
                                         'px-2 py-1 text-right whitespace-nowrap border border-transparent relative focus:outline-none',
                                         isSelected(rowIndex, header.field) ? 'bg-blue-100 !border-blue-400' : '',
                                         isActive(rowIndex, header.field) ? 'ring-2 ring-blue-600 z-10' : '',
-                                        row['exists_' + header.field] != 1 ? 'bg-gray-100 cursor-not-allowed opacity-75' : ''
+                                        row['exists_' + header.field] != 1 ? 'bg-gray-100 cursor-not-allowed opacity-75' : '',
+                                        isAutoCommitted(row, header.field) ? 'bg-slate-100 cursor-not-allowed text-slate-600' : ''
                                     ]"
-                                    :title="row['exists_' + header.field] != 1 ? 'This item does not exist for this store' : ''"
+                                    :title="cellTitle(row, header.field)"
                                     tabindex="0"
                                     :ref="el => setCellRef(el, rowIndex, header.field)"
                                     @mousedown="onCellMouseDown(rowIndex, header.field, $event)"
@@ -1414,6 +1449,11 @@ onMounted(() => {
                                         >
                                             {{ parseFloat(row['approved_' + header.field]).toFixed(0) }}
                                         </span>
+
+                                        <span
+                                            v-if="isAutoCommitted(row, header.field)"
+                                            class="absolute bottom-0.5 left-1 rounded bg-slate-600 px-1 text-[9px] font-bold text-white"
+                                        >AUTO</span>
 
                                         <!-- Edit Mode -->
                                         <input

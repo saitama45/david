@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, useForm } from '@inertiajs/vue3';
 import {
   Table,
   TableBody,
@@ -27,6 +27,20 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  // The most days before the delivery a commit cutoff can be, and hours CS can be given.
+  maxCommitDaysBefore: {
+    type: Number,
+    default: 14,
+  },
+  maxCommitHours: {
+    type: Number,
+    default: 72,
+  },
+  // The Commit Rate this entity aims for, shown on Commit Performance.
+  commitTarget: {
+    type: Number,
+    default: null,
+  },
 });
 
 const suppliers = ref(props.suppliers.map((supplier) => ({ ...supplier })));
@@ -34,6 +48,8 @@ const suppliers = ref(props.suppliers.map((supplier) => ({ ...supplier })));
 // A save returns the list again; CS Commit Required's "on since" comes from the server.
 watch(() => props.suppliers, (fresh) => {
   suppliers.value = fresh.map((supplier) => ({ ...supplier }));
+  // A cutoff still being typed in another row is kept.
+  cutoffs.value = { ...cutoffDrafts(fresh), ...cutoffs.value };
 });
 
 const levelOptions = computed(() =>
@@ -59,6 +75,63 @@ const levelsWithoutApprover = (supplier) => {
     .filter((level) => approverRoles(level).length === 0);
 };
 
+// --- Auto-Commit: the templates CS commits, each with its own commit cutoff ---
+const committedTemplates = computed(() => suppliers.value.filter((supplier) => supplier.has_cs_commit));
+
+// What is typed in each template's cutoff boxes; saved with its Save button.
+const cutoffFields = ['auto_commit_days_before', 'auto_commit_time', 'auto_commit_min_hours'];
+const cutoffDrafts = (list) =>
+  Object.fromEntries(list.map((supplier) => [supplier.id, Object.fromEntries(cutoffFields.map((field) => [field, supplier[field]]))]));
+const cutoffs = ref(cutoffDrafts(props.suppliers));
+const savingCutoff = ref(null);
+
+const cutoffChanged = (supplier) => cutoffFields.some((field) => String(cutoffs.value[supplier.id][field]) !== String(supplier[field]));
+
+// The cutoff of a delivery one week from now, to read the setting back in dates.
+const cutoffExample = (supplier) => {
+  const { auto_commit_days_before: daysBefore, auto_commit_time: time } = cutoffs.value[supplier.id];
+  const [hours, minutes] = String(time || '').split(':').map(Number);
+  if (daysBefore === '' || daysBefore === null || Number.isNaN(Number(daysBefore)) || Number.isNaN(hours) || Number.isNaN(minutes)) return '';
+
+  const delivery = new Date();
+  delivery.setDate(delivery.getDate() + 7);
+  const cutoff = new Date(delivery.getFullYear(), delivery.getMonth(), delivery.getDate() - Number(daysBefore), hours, minutes);
+  const day = { weekday: 'short', month: 'short', day: 'numeric' };
+
+  return `Delivery ${delivery.toLocaleDateString('en-US', day)}: cutoff ${cutoff.toLocaleDateString('en-US', day)}, ${cutoff.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+};
+
+const saveCutoff = (supplier) => {
+  savingCutoff.value = supplier.id;
+  router.post(route('ordering-template-approval.update', { supplier: supplier.id }), {
+    is_forapproval_massorders: supplier.is_forapproval_massorders,
+    ...cutoffs.value[supplier.id],
+  }, {
+    preserveState: true,
+    preserveScroll: true,
+    onSuccess: () => {
+      toast.add({ severity: 'success', summary: 'Success', detail: `${supplier.supplier_code} commit cutoff saved.`, life: 3000 });
+    },
+    onError: (errors) => {
+      toast.add({ severity: 'error', summary: 'Error', detail: Object.values(errors)[0] ?? 'Failed to save the commit cutoff.', life: 5000 });
+    },
+    onFinish: () => {
+      savingCutoff.value = null;
+    },
+  });
+};
+
+const targetForm = useForm({ target: props.commitTarget ?? '' });
+
+const saveTarget = () => {
+  targetForm.post(route('ordering-template-approval.commit-target'), {
+    preserveScroll: true,
+    onSuccess: () => {
+      toast.add({ severity: 'success', summary: 'Success', detail: 'Commit Rate target saved.', life: 3000 });
+    },
+  });
+};
+
 const updateSupplier = (supplier, field, value) => {
   const previous = supplier[field];
   supplier[field] = value;
@@ -67,6 +140,7 @@ const updateSupplier = (supplier, field, value) => {
     is_forapproval_massorders: supplier.is_forapproval_massorders,
     mass_order_approval_levels: supplier.mass_order_approval_levels,
     cs_commit_required: supplier.cs_commit_required,
+    auto_commit: supplier.auto_commit,
   }, {
     preserveState: true,
     preserveScroll: true,
@@ -165,6 +239,115 @@ const updateSupplier = (supplier, field, value) => {
                             </TableRow>
                         </TableBody>
                     </Table>
+                </CardContent>
+            </Card>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Auto-Commit</CardTitle>
+                </CardHeader>
+                <CardContent class="space-y-4">
+                    <p class="text-sm text-gray-600">
+                        An approved order CS has not finished committing by its commit cutoff is committed by the system, at the
+                        quantity already on each item, so the store can still receive it. What CS committed before the cutoff stays as
+                        it is, and CS can no longer change an auto-committed item. An order still waiting in Mass Orders Approval is
+                        never auto-committed: it must be approved first.
+                    </p>
+                    <p class="text-sm text-gray-600">
+                        Turned on, it applies to orders placed from then on. An order that reaches CS close to the cutoff, or after it,
+                        is committed only after CS has had the minimum hours below, and is not counted against CS in Reports &gt;
+                        Commit Performance. A new cutoff applies to orders CS has not started committing.
+                    </p>
+                    <Table data-testid="auto-commit-table">
+                        <TableHeader>
+                            <TableRow>
+                                <TableHead>Supplier Code</TableHead>
+                                <TableHead>Name</TableHead>
+                                <TableHead>Auto-Commit</TableHead>
+                                <TableHead>Commit Cutoff</TableHead>
+                                <TableHead>Minimum Hours for CS</TableHead>
+                                <TableHead></TableHead>
+                            </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                            <TableRow v-for="supplier in committedTemplates" :key="supplier.id">
+                                <TableCell>{{ supplier.supplier_code }}</TableCell>
+                                <TableCell>{{ supplier.name }}</TableCell>
+                                <TableCell>
+                                    <ToggleSwitch
+                                        :model-value="supplier.auto_commit"
+                                        :aria-label="`Auto-Commit ${supplier.supplier_code}`"
+                                        @update:model-value="(value) => updateSupplier(supplier, 'auto_commit', value)"
+                                    />
+                                    <p class="mt-1 text-xs text-gray-500">
+                                        {{ supplier.auto_commit ? `For orders placed since ${supplier.auto_commit_since}.` : 'Off: orders wait for CS.' }}
+                                    </p>
+                                </TableCell>
+                                <TableCell>
+                                    <div class="flex flex-wrap items-center gap-2 text-sm text-gray-700">
+                                        <input
+                                            v-model.number="cutoffs[supplier.id].auto_commit_days_before"
+                                            type="number"
+                                            min="0"
+                                            :max="maxCommitDaysBefore"
+                                            :aria-label="`Days before delivery ${supplier.supplier_code}`"
+                                            class="w-16 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                                        />
+                                        day(s) before delivery, at
+                                        <input
+                                            v-model="cutoffs[supplier.id].auto_commit_time"
+                                            type="time"
+                                            :aria-label="`Cutoff time ${supplier.supplier_code}`"
+                                            class="w-32 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                                        />
+                                    </div>
+                                    <p class="mt-1 text-xs text-gray-500">{{ cutoffExample(supplier) }}</p>
+                                </TableCell>
+                                <TableCell>
+                                    <input
+                                        v-model.number="cutoffs[supplier.id].auto_commit_min_hours"
+                                        type="number"
+                                        min="0"
+                                        :max="maxCommitHours"
+                                        :aria-label="`Minimum hours for CS ${supplier.supplier_code}`"
+                                        class="w-20 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                                    />
+                                </TableCell>
+                                <TableCell>
+                                    <Button
+                                        v-if="cutoffChanged(supplier)"
+                                        size="sm"
+                                        :disabled="savingCutoff === supplier.id"
+                                        @click="saveCutoff(supplier)"
+                                    >Save</Button>
+                                </TableCell>
+                            </TableRow>
+                            <TableRow v-if="committedTemplates.length === 0">
+                                <TableCell colspan="6" class="text-center text-sm text-gray-500">No template of this entity has a CS commit.</TableCell>
+                            </TableRow>
+                        </TableBody>
+                    </Table>
+
+                    <form class="rounded-lg border border-gray-200 p-4" @submit.prevent="saveTarget">
+                        <label for="commit-target" class="block text-sm font-semibold text-gray-900">Commit Rate target (%)</label>
+                        <p class="mb-2 text-sm text-gray-600">
+                            The share of orders CS should commit on time, shown beside the actual rate in Reports &gt; Commit Performance.
+                            Leave it blank for no target.
+                        </p>
+                        <div class="flex items-center gap-2">
+                            <input
+                                id="commit-target"
+                                v-model="targetForm.target"
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="any"
+                                class="w-32 rounded-md border border-gray-300 px-2 py-1.5 text-sm"
+                            />
+                            <Button type="submit" size="sm" :disabled="targetForm.processing || !targetForm.isDirty">Save Target</Button>
+                        </div>
+                        <p v-if="targetForm.errors.target" class="mt-1 text-sm text-red-600">{{ targetForm.errors.target }}</p>
+                    </form>
                 </CardContent>
             </Card>
 

@@ -231,7 +231,7 @@ class MassOrderService
                 $query->select([
                     'id', 'store_order_id', 'item_code', 'quantity_ordered', 
                     'quantity_approved', 'quantity_commited', 'quantity_received',
-                    'uom', 'committed_by', 'cost_per_quantity', 'total_cost'
+                    'uom', 'committed_by', 'auto_committed_at', 'cost_per_quantity', 'total_cost'
                 ])->with([
                     'supplierItem:ItemCode,item_name,category',
                     'supplierItem.sapMasterfiles:id,ItemCode,AltUOM,BaseUOM,BaseQty',

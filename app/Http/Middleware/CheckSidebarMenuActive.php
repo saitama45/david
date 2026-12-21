@@ -79,6 +79,7 @@ class CheckSidebarMenuActive
         'reports.pmix-report'                => 'reports.pmix',
         'reports.wastage-report'             => 'reports.wastage',
         'reports.delivery-report'            => 'reports.delivery',
+        'reports.commit-performance.index'   => 'reports.commit-performance',
         'reports.qty-variance-cost-variance' => 'reports.qty-variance',
         'reports.actual-cost-cogs'           => 'reports.actual-cost-cogs',
         'reports.interco-report'             => 'reports.interco',

@@ -1324,7 +1324,7 @@ class AdoptionRateTrackingService
                 'delivery_date' => $deliveryDate->toDateString(),
                 'delivery_date_display' => $deliveryDate->format('M j, Y'),
                 'fg_commit_date_display' => $isPulO ? 'NA' : ($fgCommitDate ? $fgCommitDate->format('M j, Y') : 'No Commit'),
-                'action_deadline' => $deliveryDate->copy()->subDay()->endOfDay()->format('Y-m-d H:i:s'),
+                'action_deadline' => AutoCommitService::deadlineFor($firstOrder->supplier, $deliveryDate)->timezone('Asia/Manila')->format('Y-m-d H:i:s'),
                 'fg_on_time' => $fgStatus,
                 'fg_on_time_num' => $fgStatus === 'NA' ? null : ($fgStatus === 'Yes' ? 1 : 0),
                 'traded_commit_date_display' => $tradedCommitDate ? $tradedCommitDate->format('M j, Y') : 'No Commit',

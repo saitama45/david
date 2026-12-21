@@ -97,7 +97,9 @@ const committedUsersInfo = computed(() => {
         };
     }
 
-    const committedItems = itemsArray.filter(item => item && (item.committed_by || item.committedBy));
+    // An auto-committed item missed the commit cutoff: the system committed it, so it has no committer.
+    const autoCommittedItems = itemsArray.filter(item => item && item.auto_committed_at);
+    const committedItems = itemsArray.filter(item => item && (item.committed_by || item.committedBy || item.auto_committed_at));
     const totalCommittedItems = committedItems.length;
 
     if (totalCommittedItems === 0) {
@@ -137,6 +139,11 @@ const committedUsersInfo = computed(() => {
         } else if (uniqueCommitters.length > 2) {
             formattedDisplay = `${uniqueCommitters[0].name} (+${uniqueCommitters.length - 1} more)`;
         }
+    }
+
+    if (autoCommittedItems.length > 0) {
+        const auto = `Auto-committed (${autoCommittedItems.length} of ${totalItems} items)`;
+        formattedDisplay = uniqueCommitters.length > 0 ? `${formattedDisplay}, ${auto}` : auto;
     }
 
         return {
