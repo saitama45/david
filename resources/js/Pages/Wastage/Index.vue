@@ -124,22 +124,23 @@ const clearFilters = () => {
   })
 }
 
-const exportData = () => {
+// The Export to Excel button downloads the records under the filters in effect.
+const exportRoute = computed(() => {
   const params = {}
 
   if (search.value) params.search = search.value
   if (status.value) params.status = status.value
   if (dateRange.value) params.date_range = dateRange.value
 
-  window.open(route('wastage.export', params), '_blank')
-}
+  return route('wastage.export', params)
+})
 
 const formatDate = (dateString) => {
   if (!dateString) return 'N/A'
   
-  // Use dayjs with Manila timezone to ensure consistency across environments
-  // This prevents the "added 1 day" issue by explicitly treating the date in Manila time
-  return dayjs.tz(dateString, "Asia/Manila").format('MM/DD/YYYY hh:mm A')
+  // The server sends UTC (…Z): convert it to Manila. dayjs.tz(text, zone) reads the text as if it
+  // were already Manila time, which showed every record 8 hours early.
+  return dayjs(dateString).tz('Asia/Manila').format('MM/DD/YYYY hh:mm A')
 }
 
 const formatCurrency = (amount) => {
@@ -203,7 +204,7 @@ let searchTimeout
 </script>
 
 <template>
-  <Layout heading="Wastage Records" :hasExcelDownload="canExportRecords">
+  <Layout heading="Wastage Records" :hasExcelDownload="canExportRecords && tab === 'records'" :exportRoute="exportRoute">
     <template #header-actions>
       <div class="flex gap-2">
         
@@ -422,7 +423,7 @@ let searchTimeout
                 <TableHead>Items</TableHead>
                 <TableHead v-if="canViewCost">Total Cost</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Date</TableHead>
+                <TableHead>Wastage Date</TableHead>
                 <TableHead class="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -449,7 +450,8 @@ let searchTimeout
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  {{ formatDate(wastage.encoded_date) }}
+                  {{ formatDay(wastage.wastage_date) }}
+                  <div class="text-xs text-muted-foreground">Encoded {{ formatDate(wastage.encoded_date) }}</div>
                 </TableCell>
                 <TableCell class="text-right">
                   <div class="flex justify-end gap-2">
@@ -546,8 +548,9 @@ let searchTimeout
             <!-- Date Information -->
             <div class="flex items-center justify-between text-sm">
               <div>
-                <span class="text-muted-foreground text-xs">Date:</span>
-                <div class="font-medium">{{ formatDate(wastage.encoded_date) }}</div>
+                <span class="text-muted-foreground text-xs">Wastage Date:</span>
+                <div class="font-medium">{{ formatDay(wastage.wastage_date) }}</div>
+                <div class="text-xs text-muted-foreground">Encoded {{ formatDate(wastage.encoded_date) }}</div>
               </div>
             </div>
           </div>

@@ -33,6 +33,18 @@ class WastageController extends Controller
         $this->googleDriveService = $googleDriveService;
     }
 
+    /** The filters of the Wastage Record list, read the same way by the page and by its export. */
+    private function listFilters(Request $request, array $approvalConfig): array
+    {
+        return [
+            // With approval switched off nothing waits as Pending, so the list opens on every record.
+            'status' => $request->get('status') ?? ($approvalConfig['no_approval'] ? 'all' : 'pending'),
+            'store_branch_id' => $request->get('store_branch_id'),
+            'date_range' => $request->get('date_range'),
+            'search' => $request->get('search'),
+        ];
+    }
+
     /**
      * Display a listing of wastage records
      */
@@ -40,13 +52,7 @@ class WastageController extends Controller
     {
         $user = Auth::user();
         $approvalConfig = app(WastageApprovalSettingsService::class)->sharedConfig();
-        $filters = [
-            // With approval switched off nothing waits as Pending, so the list opens on every record.
-            'status' => $request->get('status') ?? ($approvalConfig['no_approval'] ? 'all' : 'pending'),
-            'store_branch_id' => $request->get('store_branch_id'),
-            'date_range' => $request->get('date_range'),
-            'search' => $request->get('search'),
-        ];
+        $filters = $this->listFilters($request, $approvalConfig);
 
         // Get grouped wastage records for display
         $wastages = $this->wastageService->getGroupedWastageRecordsForUser($user, $filters);
@@ -317,6 +323,7 @@ class WastageController extends Controller
             // Posted when the store saved it: approval was switched off for the entity.
             'posted_without_approval' => (bool) $wastage->posted_without_approval,
             'created_by' => $wastage->created_by,
+            'wastage_date' => $wastage->wastageDay(),
             'created_at' => $wastage->created_at,
             'updated_at' => $wastage->updated_at,
             'storeBranch' => $wastage->storeBranch,
@@ -638,7 +645,8 @@ class WastageController extends Controller
     }
 
     /**
-     * Export wastage records to Excel
+     * Export the records the Wastage Record list shows to Excel. The costs go only to a user who
+     * sees them on the page.
      */
     public function export(Request $request)
     {
@@ -648,16 +656,17 @@ class WastageController extends Controller
             abort(403, 'You do not have permission to export wastage records');
         }
 
+        // Every record of every store (13,400 lines in December 2026) takes about 310 MB and 20 seconds.
+        ini_set('memory_limit', '1024M');
+        set_time_limit(300);
+
         try {
-            $filters = [
-                'status' => $request->get('status'),
-                'store_branch_id' => $request->get('store_branch_id'),
-                'date_range' => $request->get('date_range'),
-            ];
+            $filters = $this->listFilters($request, app(WastageApprovalSettingsService::class)->sharedConfig());
 
-            $data = $this->wastageService->prepareExportData($user, $filters);
-
-            $export = new WastageExport($data);
+            $export = new WastageExport(
+                $this->wastageService->prepareExportData($user, $filters),
+                $user->hasPermissionTo('view cost wastage record')
+            );
 
             return Excel::download($export, 'wastage_records_' . now()->format('Y_m_d_His') . '.xlsx');
 

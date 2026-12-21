@@ -283,6 +283,13 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   import timestamp — a day's POS file is uploaded the next day, and one upload usually carries
   several earlier sales dates. Any sales-by-date report must filter `order_date` (date-only, so
   `whereBetween` is already inclusive). The Inventory Movement Report had this wrong until 2026-09-18.
+- **Wastage is dated by `wastages.wastage_date`, not `created_at`** (Inventory Movement Report and all that reads
+  it, since 2026-12-21): stores encode late, and TC's November wastage showed 0 in November. Use
+  `InventoryMovementService::wastageDate($table)` (falls back to `created_at` for old records), also for frozen
+  `bom_consumptions` lines, whose own `business_date` is not reliable for wastage; `Wastage::wastageDay()` is its
+  PHP twin. The Wastage Report (export included) and the wastage lists follow it too. Two things keep another date on
+  purpose: the stock history row (approval day) and the bell's monthly count (encoding day).
+  Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#sub-prep-wastage).
 - **A negative sales quantity is a returned line and adds its BOM ingredients back** (since 2026-11-10, POS
   and Excel). POS return flag `1` (the sale later returned) posts as a sale; flag `2` (the return, negative
   lines) posts `add` movements, but only once its original is in `pos_sync_receipts`. Voids post nothing.

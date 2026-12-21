@@ -24,6 +24,8 @@ const storeName = computed(() => {
          'Unknown Store'
 })
 const createdDate = computed(() => new Date(props.wastage.created_at).toLocaleDateString())
+// The day the wastage happened (YYYY-MM-DD, no time), the date the reports count the record under.
+const wastageDate = computed(() => props.wastage.wastage_date ? new Date(`${props.wastage.wastage_date}T00:00:00`).toLocaleDateString() : 'N/A')
 const reason = computed(() => props.wastage.remarks || 'No remarks provided')
 
 // Format date and time
@@ -255,7 +257,7 @@ const formatQty = (qty) => {
                 <h1 class="text-2xl font-bold text-gray-900">Wastage Record #{{ wastageNumber }}</h1>
                 <div class="flex items-center gap-2 mt-1">
                   <Calendar class="w-4 h-4 text-gray-500" />
-                  <span class="text-sm text-gray-600">Created on {{ createdDate }}</span>
+                  <span class="text-sm text-gray-600">Wastage Date {{ wastageDate }} · Created on {{ createdDate }}</span>
                 </div>
               </div>
             </div>

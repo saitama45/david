@@ -23,6 +23,7 @@ use App\Http\Services\InventoryMovementAdjustmentService;
 use App\Http\Services\InventoryMovementDetailService;
 use App\Http\Services\InventoryMovementService;
 use App\Http\Services\SapItemTypeService;
+use App\Support\BomConsumptions;
 use App\Support\SubPrepBreakdown;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
@@ -426,14 +427,26 @@ class InventoryMovementReportController extends Controller
                     ->where('so.store_branch_id', $branchId)
                     ->whereBetween('so.order_date', [$dateFrom, $dateTo]);
             })
-            // Check for what sales and wasted Sub-Preps used, frozen when they were posted
+            // Check for what sales used, frozen when they were posted
             ->orWhereExists(function($sub) use ($branchId, $dateFrom, $dateTo) {
                 $sub->select(DB::raw(1))
                     ->from('bom_consumptions as bc')
+                    ->where('bc.source_type', BomConsumptions::SALE)
                     ->whereNull('bc.superseded_at')
                     ->whereColumn('bc.item_code', 'sap_masterfiles.ItemCode')
                     ->where('bc.store_branch_id', $branchId)
                     ->whereBetween('bc.business_date', [$dateFrom, $dateTo]);
+            })
+            // Check for what wasted Sub-Preps and finished goods used, frozen at approval, by their Wastage Date
+            ->orWhereExists(function($sub) use ($branchId, $dateFrom, $dateTo) {
+                $sub->select(DB::raw(1))
+                    ->from('bom_consumptions as bc')
+                    ->join('wastages as fw', 'bc.wastage_id', '=', 'fw.id')
+                    ->where('bc.source_type', BomConsumptions::WASTAGE)
+                    ->whereNull('bc.superseded_at')
+                    ->whereColumn('bc.item_code', 'sap_masterfiles.ItemCode')
+                    ->where('bc.store_branch_id', $branchId)
+                    ->whereBetween(InventoryMovementService::wastageDate('fw'), [$dateFrom, $dateTo]);
             })
             // Check for sales not frozen yet via today's BOM, by the POS sales date (order_date), not the import timestamp
             ->orWhereExists(function($sub) use ($branchId, $dateFrom, $dateTo) {
@@ -459,7 +472,7 @@ class InventoryMovementReportController extends Controller
                     ->whereColumn('sap2.ItemCode', 'sap_masterfiles.ItemCode')
                     ->where('store_branch_id', $branchId)
                     ->where('wastage_status', \App\Enums\WastageStatus::APPROVED_LVL2->value)
-                    ->whereBetween('wastages.created_at', [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59']);
+                    ->whereBetween(InventoryMovementService::wastageDate('wastages'), [$dateFrom, $dateTo]);
             })
             // Check for a wasted Sub-Prep not frozen yet whose BOM of today uses the item
             ->orWhereExists(function($sub) use ($branchId, $dateFrom, $dateTo) {
@@ -473,7 +486,7 @@ class InventoryMovementReportController extends Controller
                     ->whereNull('wastages.bom_frozen_at')
                     ->where('wastages.store_branch_id', $branchId)
                     ->where('wastages.wastage_status', \App\Enums\WastageStatus::APPROVED_LVL2->value)
-                    ->whereBetween('wastages.created_at', [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59']);
+                    ->whereBetween(InventoryMovementService::wastageDate('wastages'), [$dateFrom, $dateTo]);
             })
             // Check for Interco Outbound (as sending store)
             ->orWhereExists(function($sub) use ($branchId, $dateFrom, $dateTo) {

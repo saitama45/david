@@ -104,8 +104,8 @@ final class BomConsumptions
         }
 
         $units = (float) ($wastage->approverlvl2_qty ?? 0);
-        // The date the report files a wastage under: the day it was created, as stored.
-        $date = substr((string) $wastage->getRawOriginal('created_at'), 0, 10);
+        // The date the report counts a wastage under (InventoryMovementService::wastageDate()).
+        $date = substr((string) ($wastage->getRawOriginal('wastage_date') ?: $wastage->getRawOriginal('created_at')), 0, 10);
         $entityId = DB::table('store_branches')->where('id', $wastage->store_branch_id)->value('entity_id');
         $count = 0;
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Wastage;
 use App\Models\StoreBranch;
 use App\Enums\WastageStatus;
+use App\Http\Services\InventoryMovementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -93,7 +94,8 @@ class WastageReportController extends Controller
     }
 
     /**
-     * Base wastage query with every report filter applied.
+     * Base wastage query with every report filter applied. A record is dated by its Wastage Date,
+     * as in the Inventory Movement Report, not by the day the store encoded it.
      * Callers add their own select/aggregation on top.
      */
     private function buildFilteredQuery(array $filters, array $assignedStoreIds)
@@ -107,10 +109,10 @@ class WastageReportController extends Controller
                 $q->whereIn('wastages.store_branch_id', $assignedStoreIds);
             })
             ->when($filters['date_from'] ?? null, function ($q) use ($filters) {
-                $q->whereDate('wastages.created_at', '>=', $filters['date_from']);
+                $q->where(InventoryMovementService::wastageDate('wastages'), '>=', $filters['date_from']);
             })
             ->when($filters['date_to'] ?? null, function ($q) use ($filters) {
-                $q->whereDate('wastages.created_at', '<=', $filters['date_to']);
+                $q->where(InventoryMovementService::wastageDate('wastages'), '<=', $filters['date_to']);
             })
             ->when(!empty($filters['store_branch_id']), function ($q) use ($filters) {
                 $q->where('wastages.store_branch_id', $filters['store_branch_id']);
@@ -184,16 +186,19 @@ class WastageReportController extends Controller
             ? DB::raw('SUM(wastages.wastage_qty)')
             : DB::raw('SUM(wastages.wastage_qty * wastages.cost)');
 
+        $date = InventoryMovementService::wastageDate('wastages')->getValue(DB::connection()->getQueryGrammar());
+
         $rows = $this->buildFilteredQuery($filters, $assignedStoreIds)
             ->select([
-                DB::raw('YEAR(wastages.created_at) as period_year'),
-                DB::raw('MONTH(wastages.created_at) as period_month'),
+                DB::raw("YEAR({$date}) as period_year"),
+                DB::raw("MONTH({$date}) as period_month"),
                 'wastages.sap_masterfile_id',
                 'wastages.pos_masterfile_id',
                 DB::raw('MAX(COALESCE(sap_masterfiles.ItemCode, pos_masterfiles.POSCode)) as item_code'),
                 DB::raw('MAX(COALESCE(sap_masterfiles.ItemDescription, pos_masterfiles.POSDescription)) as item_description'),
+                // The unit the quantity is in: the SAP row's AltUOM (2 PACK(100), never 2 PC).
                 // A finished good with no UOM is wasted by the Order (POSMasterfile::wastageUnit()).
-                DB::raw("MAX(COALESCE(sap_masterfiles.BaseUOM, NULLIF(LTRIM(RTRIM(pos_masterfiles.UOM)), ''), CASE WHEN pos_masterfiles.id IS NOT NULL AND "
+                DB::raw("MAX(COALESCE(sap_masterfiles.AltUOM, sap_masterfiles.BaseUOM, NULLIF(LTRIM(RTRIM(pos_masterfiles.UOM)), ''), CASE WHEN pos_masterfiles.id IS NOT NULL AND "
                     . \App\Models\POSMasterfile::wastageTypeSql('pos_masterfiles.Category') . " = '" . \App\Models\POSMasterfile::FINISHED_GOOD_LABEL . "' THEN '"
                     . \App\Models\POSMasterfile::ORDER_UNIT . "' END)) as uom"),
                 DB::raw('SUM(wastages.wastage_qty) as total_qty'),
@@ -201,13 +206,13 @@ class WastageReportController extends Controller
                 DB::raw('COUNT(*) as record_count'),
             ])
             ->groupBy(
-                DB::raw('YEAR(wastages.created_at)'),
-                DB::raw('MONTH(wastages.created_at)'),
+                DB::raw("YEAR({$date})"),
+                DB::raw("MONTH({$date})"),
                 'wastages.sap_masterfile_id',
                 'wastages.pos_masterfile_id'
             )
-            ->orderBy(DB::raw('YEAR(wastages.created_at)'), 'desc')
-            ->orderBy(DB::raw('MONTH(wastages.created_at)'), 'desc')
+            ->orderBy(DB::raw("YEAR({$date})"), 'desc')
+            ->orderBy(DB::raw("MONTH({$date})"), 'desc')
             ->orderBy($sortColumn, 'desc')
             ->get();
 
@@ -301,19 +306,22 @@ class WastageReportController extends Controller
                     'total_cost' => DB::raw('wastages.wastage_qty * wastages.cost'),
                     'wastage_status' => 'wastages.wastage_status',
                     'reason' => 'wastages.reason',
-                    'created_at' => 'wastages.created_at',
+                    'wastage_date' => InventoryMovementService::wastageDate('wastages'),
                 ];
 
                 if (isset($sortMap[$sortField])) {
                     $query->orderBy($sortMap[$sortField], $sortDir);
                 }
             } else {
-                $query->orderBy('wastages.created_at', 'desc');
+                $query->orderBy(InventoryMovementService::wastageDate('wastages'), 'desc')->orderBy('wastages.id', 'desc');
             }
 
             // The page reads each line's item as `sap_masterfile`; a Sub-Prep or finished good line gets its POS item there.
             $paginatedData = $query->paginate($filters['per_page'])->withQueryString()
-                ->through(fn (Wastage $wastage) => array_merge($wastage->toArray(), ['sap_masterfile' => $wastage->lineItem()]));
+                ->through(fn (Wastage $wastage) => array_merge($wastage->toArray(), [
+                    'sap_masterfile' => $wastage->lineItem(),
+                    'wastage_date' => $wastage->wastageDay(),
+                ]));
         }
 
         // Get store options for filtering
@@ -374,7 +382,8 @@ class WastageReportController extends Controller
             $wastageRecords = $this->buildFilteredQuery($filters, $assignedStoreIds)
                 ->select('wastages.*')
                 ->with(['storeBranch', 'sapMasterfile', 'posMasterfile'])
-                ->orderBy('wastages.created_at', 'desc')
+                ->orderBy(InventoryMovementService::wastageDate('wastages'), 'desc')
+                ->orderBy('wastages.id', 'desc')
                 ->get();
 
             // Transform the individual records for export
@@ -386,14 +395,15 @@ class WastageReportController extends Controller
                     'Store' => $item->storeBranch ? $item->storeBranch->name : 'N/A',
                     'Item Code' => $lineItem['ItemCode'] ?? 'N/A',
                     'Item Description' => $lineItem['ItemDescription'] ?? 'N/A',
-                    'UoM' => $lineItem['BaseUOM'] ?? 'N/A',
+                    'UoM' => $lineItem['AltUOM'] ?? $lineItem['BaseUOM'] ?? 'N/A',
                     'Quantity' => $item->wastage_qty,
                     'Unit Cost' => $item->cost,
                     'Total Cost' => $item->wastage_qty * $item->cost,
                     'Status' => $item->wastage_status->getLabel(),
                     'Reason' => $item->reason,
                     'Remarks' => $item->remarks,
-                    'Date' => $item->created_at->format('m/d/Y h:i A'),
+                    'Wastage Date' => Carbon::parse($item->wastageDay())->format('m/d/Y'),
+                    'Date Encoded' => $item->created_at->format('m/d/Y h:i A'),
                 ];
             })->toArray();
 

@@ -246,7 +246,7 @@ class HandleInertiaRequests extends Middleware
                     
                     if ($data['wastageLvl1Count'] > 0) {
                         $data['wastageLvl1Dates'] = (clone $baseWastageLvl1Query)
-                            ->selectRaw('CONVERT(date, created_at) as date')
+                            ->selectRaw('COALESCE(wastage_date, CONVERT(date, created_at)) as date')
                             ->distinct()
                             ->orderBy('date')
                             ->limit(10)
@@ -268,7 +268,7 @@ class HandleInertiaRequests extends Middleware
                     
                     if ($data['wastageLvl2Count'] > 0) {
                         $data['wastageLvl2Dates'] = (clone $baseWastageLvl2Query)
-                            ->selectRaw('CONVERT(date, created_at) as date')
+                            ->selectRaw('COALESCE(wastage_date, CONVERT(date, created_at)) as date')
                             ->distinct()
                             ->orderBy('date')
                             ->limit(10)

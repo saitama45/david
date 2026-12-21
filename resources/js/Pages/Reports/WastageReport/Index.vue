@@ -415,6 +415,13 @@ const getRankClass = (rank) => {
     return 'bg-gray-100 text-gray-600 border-gray-200';
 };
 
+// The day the wastage happened (YYYY-MM-DD, no time): MM/DD/YYYY
+function formatWastageDay(day) {
+  if (!day) return 'N/A'
+  const [year, month, date] = day.split('-')
+  return `${month}/${date}/${year}`
+}
+
 function formatDate(dateString) {
   if (!dateString) return 'N/A'
   const date = new Date(dateString)
@@ -548,7 +555,7 @@ const getStatusClass = (status) => {
                     <div class="space-y-2">
                         <label class="flex items-center gap-2 text-sm font-medium text-gray-700">
                             <CalendarDays class="w-4 h-4" />
-                            From Date
+                            From Wastage Date
                         </label>
                         <Input
                             type="date"
@@ -560,7 +567,7 @@ const getStatusClass = (status) => {
                     <div class="space-y-2">
                         <label class="flex items-center gap-2 text-sm font-medium text-gray-700">
                             <CalendarDays class="w-4 h-4" />
-                            To Date
+                            To Wastage Date
                         </label>
                         <Input
                             type="date"
@@ -811,11 +818,11 @@ const getStatusClass = (status) => {
                                 </div>
                             </th>
                             <th rowspan="2" class="px-6 py-4 text-center font-medium border-r border-gray-100">Attachments</th>
-                            <th rowspan="2" @click="handleSort('created_at')" class="px-6 py-4 text-left font-medium cursor-pointer hover:bg-gray-100 group transition-colors">
+                            <th rowspan="2" @click="handleSort('wastage_date')" class="px-6 py-4 text-left font-medium cursor-pointer hover:bg-gray-100 group transition-colors">
                                 <div class="flex items-center justify-between gap-1">
-                                    <span>Date</span>
-                                    <ArrowUp v-if="sortField === 'created_at' && sortDirection === 'asc'" class="w-3 h-3 text-blue-600" />
-                                    <ArrowDown v-else-if="sortField === 'created_at' && sortDirection === 'desc'" class="w-3 h-3 text-blue-600" />
+                                    <span>Wastage Date</span>
+                                    <ArrowUp v-if="sortField === 'wastage_date' && sortDirection === 'asc'" class="w-3 h-3 text-blue-600" />
+                                    <ArrowDown v-else-if="sortField === 'wastage_date' && sortDirection === 'desc'" class="w-3 h-3 text-blue-600" />
                                     <ArrowUpDown v-else class="w-3 h-3 text-gray-300 group-hover:text-blue-400" />
                                 </div>
                             </th>
@@ -835,9 +842,9 @@ const getStatusClass = (status) => {
                             <td class="px-6 py-4 text-sm font-mono text-gray-900">{{ item.wastage_no || 'N/A' }}</td>
                             <td class="px-6 py-4 text-sm text-gray-900 max-w-xs truncate" :title="item.store_branch.name">{{ item.store_branch.name || 'N/A' }}</td>
                             <td class="px-6 py-4 text-sm text-gray-600">
-                                <span class="font-mono">{{ item.sap_masterfile.ItemCode || 'N/A' }}</span> -
-                                <span>{{ item.sap_masterfile.ItemDescription || 'No description' }}</span>
-                                <span class="text-gray-500">({{ item.sap_masterfile.BaseUOM || 'N/A' }})</span>
+                                <span class="font-mono">{{ item.sap_masterfile?.ItemCode || 'N/A' }}</span> -
+                                <span>{{ item.sap_masterfile?.ItemDescription || 'No description' }}</span>
+                                <span class="text-gray-500">({{ item.sap_masterfile?.AltUOM || item.sap_masterfile?.BaseUOM || 'N/A' }})</span>
                             </td>
                             <td class="px-6 py-4 text-sm text-center font-medium text-gray-900">{{ formatNumber(item.wastage_qty || 0) }}</td>
                             <td class="px-6 py-4 text-sm text-right font-medium text-gray-900">{{ formatCurrency(item.cost || 0) }}</td>
@@ -864,7 +871,10 @@ const getStatusClass = (status) => {
                                 </Button>
                                 <span v-else class="text-xs text-gray-400">None</span>
                             </td>
-                            <td class="px-6 py-4 text-sm text-gray-600">{{ formatDate(item.created_at) }}</td>
+                            <td class="px-6 py-4 text-sm text-gray-600">
+                                {{ formatWastageDay(item.wastage_date) }}
+                                <div class="text-xs text-gray-400">Encoded {{ formatDate(item.created_at) }}</div>
+                            </td>
                         </tr>
                     </tbody>
                 </table>
@@ -886,7 +896,7 @@ const getStatusClass = (status) => {
                                 <span class="text-sm font-mono text-gray-900">{{ item.wastage_no || 'N/A' }}</span>
                                 <span class="text-xs text-gray-500">{{ item.store_branch.name || 'N/A' }}</span>
                                 <div class="text-xs text-gray-700 mt-1">
-                                    <span class="font-mono">{{ item.sap_masterfile.ItemCode || 'N/A' }}</span> - {{ item.sap_masterfile.ItemDescription || 'No description' }}
+                                    <span class="font-mono">{{ item.sap_masterfile?.ItemCode || 'N/A' }}</span> - {{ item.sap_masterfile?.ItemDescription || 'No description' }}
                                 </div>
                             </div>
                             <div class="text-right">
@@ -894,7 +904,7 @@ const getStatusClass = (status) => {
                                     {{ formatCurrency((item.wastage_qty || 0) * (item.cost || 0)) }}
                                 </div>
                                 <div class="text-xs text-gray-500">
-                                    {{ formatNumber(item.wastage_qty || 0) }} {{ item.sap_masterfile.BaseUOM || 'N/A' }} @ {{ formatCurrency(item.cost || 0) }}
+                                    {{ formatNumber(item.wastage_qty || 0) }} {{ item.sap_masterfile?.AltUOM || item.sap_masterfile?.BaseUOM || 'N/A' }} @ {{ formatCurrency(item.cost || 0) }}
                                 </div>
                             </div>
                         </div>
@@ -907,7 +917,10 @@ const getStatusClass = (status) => {
                                     {{ getStatusClass(item.wastage_status).label }}
                                 </span>
                             </div>
-                            <span class="text-xs text-gray-500">{{ formatDate(item.created_at) }}</span>
+                            <span class="text-xs text-gray-500 text-right">
+                                {{ formatWastageDay(item.wastage_date) }}
+                                <span class="block text-gray-400">Encoded {{ formatDate(item.created_at) }}</span>
+                            </span>
                         </div>
 
                         <!-- Reason -->

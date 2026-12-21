@@ -134,7 +134,7 @@ it('exports the Wastage Report with four decimals on every line and a total of i
     $line = fn (string $no, float $qty, float $cost) => [
         'Wastage #' => $no, 'Store' => 'Glorietta 4', 'Item Code' => 'RM-1', 'Item Description' => 'Cocoa', 'UoM' => 'Gm',
         'Quantity' => $qty, 'Unit Cost' => $cost, 'Total Cost' => $qty * $cost, 'Status' => 'Approved Level 2',
-        'Reason' => 'Spoilage', 'Remarks' => '', 'Date' => '10/05/2026 09:00 AM',
+        'Reason' => 'Spoilage', 'Remarks' => '', 'Wastage Date' => '10/05/2026', 'Date Encoded' => '10/05/2026 09:00 AM',
     ];
     $sheet = reportSheet(new WastageReportExport([$line('W-1', 64, 1.34), $line('W-2', 220, 0.26), $line('W-3', 390, 0.1)]));
 

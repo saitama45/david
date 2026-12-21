@@ -45,7 +45,8 @@ class WastageReportExport implements FromCollection, WithHeadings, WithStyles, W
             'Status',
             'Reason',
             'Remarks',
-            'Date',
+            'Wastage Date',
+            'Date Encoded',
         ];
     }
 
@@ -64,7 +65,8 @@ class WastageReportExport implements FromCollection, WithHeadings, WithStyles, W
             'J' => 15,   // Status
             'K' => 20,   // Reason
             'L' => 30,   // Remarks
-            'M' => 20,   // Date
+            'M' => 15,   // Wastage Date
+            'N' => 20,   // Date Encoded
         ];
     }
 
@@ -102,7 +104,7 @@ class WastageReportExport implements FromCollection, WithHeadings, WithStyles, W
                 ],
             ],
             // Data row styling
-            'A2:M1000' => [
+            'A2:N1000' => [
                 'alignment' => [
                     'vertical' => Alignment::VERTICAL_CENTER,
                 ],
@@ -126,7 +128,7 @@ class WastageReportExport implements FromCollection, WithHeadings, WithStyles, W
         return [
             AfterSheet::class => function(AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
-                $highestColumn = 'M'; // Updated highest column
+                $highestColumn = 'N'; // Updated highest column
 
                 // The two title rows go in first, so every row number below is the final one
                 // (row 3 the headings, row 4 the first line). Worked out before the insert,

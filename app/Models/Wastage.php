@@ -122,6 +122,16 @@ class Wastage extends Model implements Auditable
         return null;
     }
 
+    /**
+     * The day the wastage happened (Y-m-d), the date every report counts it under; a record
+     * from before the Wastage Date was asked for has only the day it was encoded. The SQL twin
+     * is InventoryMovementService::wastageDate().
+     */
+    public function wastageDay(): ?string
+    {
+        return ($this->wastage_date ?? $this->created_at)?->format('Y-m-d');
+    }
+
     public function encoder()
     {
         return $this->belongsTo(User::class, 'created_by');

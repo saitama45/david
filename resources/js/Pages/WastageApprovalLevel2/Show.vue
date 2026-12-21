@@ -58,6 +58,12 @@ const formatDate = (dateString) => {
     })
 }
 
+// The day the wastage happened (YYYY-MM-DD, no time), the date the reports count the record under.
+const formatWastageDay = (day) => {
+    if (!day) return 'N/A'
+    return new Date(`${day}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
 const storeName = (wastage) => {
     return wastage.store_branch_name ||
            wastage.storeBranch?.name ||
@@ -562,7 +568,11 @@ const handleImageClick = (image) => {
                         </Badge>
                     </span>
                     <span class="text-gray-700 text-sm">
-                        Date:
+                        Wastage Date:
+                        <span class="font-bold"> {{ formatWastageDay(wastage.wastage_date) }}</span>
+                    </span>
+                    <span class="text-gray-700 text-sm">
+                        Encoded:
                         <span class="font-bold"> {{ formatDate(wastage.created_at) }}</span>
                     </span>
                 </section>

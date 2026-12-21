@@ -455,6 +455,24 @@ a sale reads it** (`StoreTransactionReceiptProcessor`): 5 ml wasted x 100 Gm BOM
   on each raw material's stock row (quantity x BOM Qty x factor; ledger cost = BOM Qty x BOM Unit
   Cost), so the negative-stock check and confirmation work per raw material. No BOM, or a unit that
   does not convert, is a blocking error. `Scrap` deducts nothing, as for a SAP line.
+- **Dated by Wastage Date** (since 2026-12-21, every entity). The Inventory Movement Report, its popup and
+  item filter, the reports reading the same service and the Month End Count's wastage blockers all date a
+  wastage with `InventoryMovementService::wastageDate($table)`: `wastage_date`, else (records before
+  2026-09-15) the `created_at` day. They went by `created_at`, so TC's November wastage encoded on Dec 19-20
+  was 0 on the November report. Frozen lines are dated through their `wastages` row, never their
+  `business_date`, which lines before that day took from `created_at`. The Wastage Report (filters, months,
+  order, export), the wastage list's `date_range` and the pages' Wastage Date column follow it as well, with the
+  encoding time shown beside it; `Wastage::wastageDay()` gives the same day in PHP.
+  **Not moved, on purpose:** a wastage's stock history row keeps the approval day as `transaction_date`. A count
+  resets stock on the day of its final approval, so a wastage approved after it but dated before it would sit in
+  front of a count that never included it (25 stores have such records). The bell counts what was *encoded* this
+  month: by Wastage Date, a late-encoded record would never reach the approver's badge.
+- **Wastage Record's Export to Excel is its list** (it never worked before 2026-12-21). The page and
+  `WastageController::export()` read the same `listFilters()` and `WastageService::listedLines()`; a search that
+  matches one item exports the whole record. The two cost columns are dropped without `view cost wastage record`,
+  the permission that shows costs on the page.
+- **A wastage line's unit is its SAP row's `AltUOM`**, the unit the store picked and approval deducts by; `BaseUOM`
+  is only what it converts to. The Wastage Report printed `BaseUOM` until 2026-12-21 (2 PACK(100) read 2 PC).
 - **Reports.** `InventoryMovementService` step 3.5 adds approved Sub-Prep wastage to `wastage` per
   `(bom.ItemCode, bom.BOMUOM)`, and `InventoryMovementReportController::applyMovementFilter()` lists
   a raw material whose only movement is one. Each row also carries `wastage_sub_preps` (code,

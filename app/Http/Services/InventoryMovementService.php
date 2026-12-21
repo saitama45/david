@@ -239,13 +239,13 @@ class InventoryMovementService
                 ->groupBy('st.store_branch_id', 'bom.ItemCode', DB::raw($unitKey('bom.BOMUOM')))
                 ->get());
 
-            // 3. Wastage, in the unit of the masterfile row it was filed against
+            // 3. Wastage by its Wastage Date, in the unit of the masterfile row it was filed against
             $totals['wastage'] = $totals['wastage']->merge(DB::table('wastages')
                 ->join('sap_masterfiles as sap', 'wastages.sap_masterfile_id', '=', 'sap.id')
                 ->whereIn('wastages.store_branch_id', $branchChunk)
                 ->where('wastages.wastage_status', \App\Enums\WastageStatus::APPROVED_LVL2->value)
                 ->tap($onlyItems('sap.ItemCode'))
-                ->whereBetween('wastages.created_at', [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59'])
+                ->whereBetween(self::wastageDate('wastages'), [$dateFrom, $dateTo])
                 ->select($unitSum('wastages.store_branch_id', 'sap.ItemCode', 'sap.AltUOM', 'COALESCE(wastages.approverlvl2_qty, 0)'))
                 ->groupBy('wastages.store_branch_id', 'sap.ItemCode', DB::raw($unitKey('sap.AltUOM')))
                 ->get());
@@ -258,15 +258,16 @@ class InventoryMovementService
                 ->whereNotNull('pos_masterfile_id')
                 ->whereIn('store_branch_id', $branchChunk)
                 ->where('wastage_status', \App\Enums\WastageStatus::APPROVED_LVL2->value)
-                ->whereBetween('created_at', [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59'])
+                ->whereBetween(self::wastageDate('wastages'), [$dateFrom, $dateTo])
                 ->groupBy('store_branch_id', 'pos_masterfile_id')
                 ->select('store_branch_id', 'pos_masterfile_id', DB::raw('SUM(COALESCE(approverlvl2_qty, 0)) as wasted'));
 
             // What each wasted POS item used: frozen at its approval, or - for a wastage approved
             // before the lines were kept and not yet frozen - its BOM of today.
             $used = self::frozenConsumption(\App\Support\BomConsumptions::WASTAGE)
+                ->join('wastages as fw', 'bc.wastage_id', '=', 'fw.id')
                 ->whereIn('bc.store_branch_id', $branchChunk)
-                ->whereBetween('bc.business_date', [$dateFrom, $dateTo])
+                ->whereBetween(self::wastageDate('fw'), [$dateFrom, $dateTo])
                 ->tap($onlyItems('bc.item_code'))
                 ->select(['bc.store_branch_id as branch_id', 'bc.pos_masterfile_id', 'bc.item_code', DB::raw($unitKey('bc.bom_uom') . ' as unit'), 'bc.qty'])
                 ->unionAll(DB::table('wastages as uw')
@@ -281,7 +282,7 @@ class InventoryMovementService
                     ->whereNull('uw.sap_masterfile_id')
                     ->whereIn('uw.store_branch_id', $branchChunk)
                     ->where('uw.wastage_status', \App\Enums\WastageStatus::APPROVED_LVL2->value)
-                    ->whereBetween('uw.created_at', [$dateFrom . ' 00:00:00', $dateTo . ' 23:59:59'])
+                    ->whereBetween(self::wastageDate('uw'), [$dateFrom, $dateTo])
                     ->tap(self::notFrozen('uw'))
                     ->tap($onlyItems('bom.ItemCode'))
                     ->select(['uw.store_branch_id as branch_id', 'uw.pos_masterfile_id', 'bom.ItemCode as item_code', DB::raw($unitKey('bom.BOMUOM') . ' as unit'),
@@ -551,6 +552,18 @@ class InventoryMovementService
         return DB::table('bom_consumptions as bc')
             ->where('bc.source_type', $sourceType)
             ->whereNull('bc.superseded_at');
+    }
+
+    /**
+     * The date a wastage counts under: its Wastage Date, the day it happened as the store entered it. A
+     * record from before that date was asked for (2026-09-15) has none and keeps the day it was encoded.
+     * Never date one by created_at (stores encode late: a November wastage encoded in December was in no
+     * November report until 2026-12-21), nor by its frozen lines' business_date, which older lines took
+     * from created_at.
+     */
+    public static function wastageDate(string $table): \Illuminate\Contracts\Database\Query\Expression
+    {
+        return DB::raw("COALESCE({$table}.wastage_date, CONVERT(date, {$table}.created_at))");
     }
 
     /**

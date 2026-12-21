@@ -143,7 +143,7 @@ const detailColumns = {
     received: { label: 'Received', date: 'Order Date' },
     beg_bal: { label: 'Beg Bal Qty', date: 'MEC Date' },
     sales: { label: 'Sales Qty', date: 'Sales Date' },
-    wastage: { label: 'Wastage Qty', date: 'Date Filed' },
+    wastage: { label: 'Wastage Qty', date: 'Wastage Date' },
     supplies: { label: 'Supplies Used', date: 'MEC Date' },
     interco_in: { label: 'Inbound Interco', date: 'Order Date' },
     interco_out: { label: 'Outbound Interco', date: 'Order Date' },
@@ -768,7 +768,7 @@ const subPrepPartTitle = (item, part) =>
                     <p class="mt-2 text-xs opacity-80">* Pending Interco Transactions are interco transfers approved for the period that are not in stock yet: + coming into this store (at the quantity it received, or the quantity sent until it records one), - going out of it (at the quantity sent). They are shown to explain a Variance and are not part of Theoretical SOH, Variance or Final Variance.</p>
                     <p class="mt-2 text-xs opacity-80">* Adjustment is entered for the store and the month of the To Date, with a reason. Enter it with a minus sign to bring a positive Variance down. It explains the Variance on this report only and does not change the stock on hand.</p>
                     <p class="mt-1 text-xs opacity-80">* Sales Qty is calculated based on BOM (Bill of Materials) linked to POS transactions.</p>
-                    <p class="mt-1 text-xs opacity-80">* Wastage Qty includes the raw materials of a wasted Sub-Prep or finished good: the BOM Qty of the item for every unit wasted. Click the figure to see which one each line came from.</p>
+                    <p class="mt-1 text-xs opacity-80">* Wastage Qty counts an approved wastage under its Wastage Date, whenever it was encoded or approved. It includes the raw materials of a wasted Sub-Prep or finished good: the BOM Qty of the item for every unit wasted. Click the figure to see which one each line came from.</p>
                     <p class="mt-1 text-xs opacity-80">* A Sub-Prep (a prep mix such as a Matcha Prep Mix) is never listed on its own. Its month end counts, the sales of products whose BOM uses it and its wastage are broken down into the raw materials on its BOM, converted through the Sub-Prep's units (for example 430 Gm = 1 Batch). A count of a Sub-Prep is added only to the raw materials counted in the same count. The line marked Sub-Prep under Beg Bal, Sales or Actual MEC shows that part and which mix it came from.</p>
                 </div>
             </div>

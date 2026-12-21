@@ -179,6 +179,7 @@ class WastageApprovalLevel1Controller extends Controller
             'wastage_reason' => $wastage->reason,
             'wastage_status' => $wastage->wastage_status,
             'created_by' => $wastage->created_by,
+            'wastage_date' => $wastage->wastageDay(),
             'created_at' => $wastage->created_at,
             'updated_at' => $wastage->updated_at,
             'storeBranch' => $wastage->storeBranch,

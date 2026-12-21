@@ -93,6 +93,12 @@ const formatDate = (dateString) => {
     })
 }
 
+// The day the wastage happened (YYYY-MM-DD, no time), the date the reports count the record under.
+const formatWastageDay = (day) => {
+    if (!day) return 'N/A'
+    return new Date(`${day}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
 const storeName = (wastage) => {
     return wastage.store_branch_name ||
            wastage.storeBranch?.name ||
@@ -170,7 +176,7 @@ const formatCurrency = (amount) => {
                     <TH>Items</TH>
                     <TH v-if="hasAccess('view total cost in wastage approval level 2')">Total Cost</TH>
                     <TH>Status</TH>
-                    <TH>Date</TH>
+                    <TH>Wastage Date</TH>
                     <TH>Actions</TH>
                 </TableHead>
                 <TableBody>
@@ -187,7 +193,10 @@ const formatCurrency = (amount) => {
                                 class="font-bold"
                             >{{ wastage.wastage_status?.toUpperCase().replace('_', ' ') ?? "N/A" }}</Badge>
                         </TD>
-                        <TD v-if="hasAccess('view total cost in wastage approval level 2')">{{ formatDate(wastage.created_at) }}</TD>
+                        <TD v-if="hasAccess('view total cost in wastage approval level 2')">
+                            {{ formatWastageDay(wastage.wastage_date) }}
+                            <span class="block text-xs text-gray-500">Encoded {{ formatDate(wastage.created_at) }}</span>
+                        </TD>
                         <TD v-if="hasAccess('view total cost in wastage approval level 2')" class="flex">
                             <Button
                                 v-if="hasAccess('view wastage approval level 2')"
@@ -197,7 +206,10 @@ const formatCurrency = (amount) => {
                                 <Eye />
                             </Button>
                         </TD>
-                        <TD v-if="!hasAccess('view total cost in wastage approval level 2')">{{ formatDate(wastage.created_at) }}</TD>
+                        <TD v-if="!hasAccess('view total cost in wastage approval level 2')">
+                            {{ formatWastageDay(wastage.wastage_date) }}
+                            <span class="block text-xs text-gray-500">Encoded {{ formatDate(wastage.created_at) }}</span>
+                        </TD>
                         <TD v-if="!hasAccess('view total cost in wastage approval level 2')" class="flex">
                             <Button
                                 v-if="hasAccess('view wastage approval level 2')"
@@ -228,7 +240,8 @@ const formatCurrency = (amount) => {
                         v-if="hasAccess('view total cost in wastage approval level 2')"
                     >Total: {{ formatCurrency(wastage.total_cost) }} ({{ wastage.total_quantity || 0 }} items)</LabelXS
                     >
-                    <LabelXS>Date: {{ formatDate(wastage.created_at) }}</LabelXS>
+                    <LabelXS>Wastage Date: {{ formatWastageDay(wastage.wastage_date) }}</LabelXS>
+                    <LabelXS>Encoded: {{ formatDate(wastage.created_at) }}</LabelXS>
                 </MobileTableRow>
             </MobileTableContainer>
             <Pagination :data="wastages" />

@@ -11,6 +11,7 @@ use App\Enums\WastageStatus;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use Exception;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use App\Models\UserAssignedStoreBranch;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -708,9 +709,9 @@ class WastageService
 
         if ($dateRange) {
             [$startDate, $endDate] = explode(',', $dateRange);
-            $query->whereBetween('created_at', [
-                Carbon::parse($startDate)->startOfDay(),
-                Carbon::parse($endDate)->endOfDay()
+            $query->whereBetween(InventoryMovementService::wastageDate('wastages'), [
+                Carbon::parse($startDate)->toDateString(),
+                Carbon::parse($endDate)->toDateString(),
             ]);
         }
 
@@ -791,9 +792,9 @@ class WastageService
 
             if (!empty($filters['date_range'])) {
                 [$startDate, $endDate] = explode(',', $filters['date_range']);
-                $query->whereBetween('created_at', [
-                    Carbon::parse($startDate)->startOfDay(),
-                    Carbon::parse($endDate)->endOfDay()
+                $query->whereBetween(InventoryMovementService::wastageDate('wastages'), [
+                    Carbon::parse($startDate)->toDateString(),
+                    Carbon::parse($endDate)->toDateString(),
                 ]);
             }
 
@@ -818,40 +819,33 @@ class WastageService
     }
 
     /**
-     * Get grouped wastage records for display (aggregated by wastage_no)
+     * The lines the Wastage Record list finds for a user: their assigned stores only, under the
+     * page's filters. A user with no assigned store finds nothing.
      */
-    public function getGroupedWastageRecordsForUser($user, ?array $filters = null)
+    private function listedLines($user, ?array $filters = null): Builder
     {
-        $assignedStoreIds = \App\Models\UserAssignedStoreBranch::where('user_id', $user->id)
-            ->pluck('store_branch_id')
-            ->toArray();
-
-        if (empty($assignedStoreIds)) {
-            return new \Illuminate\Pagination\LengthAwarePaginator([], 0, 10);
-        }
-
-        $baseQuery = Wastage::whereIn('store_branch_id', $assignedStoreIds);
+        $query = Wastage::whereIn('store_branch_id', $this->assignedStoreIds($user));
 
         if ($filters) {
             if (!empty($filters['status']) && $filters['status'] !== 'all') {
-                $baseQuery->where('wastage_status', $filters['status']);
+                $query->where('wastage_status', $filters['status']);
             }
 
             if (!empty($filters['store_branch_id'])) {
-                $baseQuery->where('store_branch_id', $filters['store_branch_id']);
+                $query->where('store_branch_id', $filters['store_branch_id']);
             }
 
             if (!empty($filters['date_range'])) {
                 [$startDate, $endDate] = explode(',', $filters['date_range']);
-                $baseQuery->whereBetween('created_at', [
-                    Carbon::parse($startDate)->startOfDay(),
-                    Carbon::parse($endDate)->endOfDay()
+                $query->whereBetween(InventoryMovementService::wastageDate('wastages'), [
+                    Carbon::parse($startDate)->toDateString(),
+                    Carbon::parse($endDate)->toDateString(),
                 ]);
             }
 
             if (!empty($filters['search'])) {
                 $search = $filters['search'];
-                $baseQuery->where(function($q) use ($search) {
+                $query->where(function($q) use ($search) {
                     $q->where('wastage_no', 'like', "%{$search}%")
                       ->orWhere('reason', 'like', "%{$search}%")
                       ->orWhereHas('storeBranch', function($storeQuery) use ($search) {
@@ -869,6 +863,23 @@ class WastageService
                 });
             }
         }
+
+        return $query;
+    }
+
+    private function assignedStoreIds($user): array
+    {
+        return UserAssignedStoreBranch::where('user_id', $user->id)
+            ->pluck('store_branch_id')
+            ->toArray();
+    }
+
+    /**
+     * Get grouped wastage records for display (aggregated by wastage_no)
+     */
+    public function getGroupedWastageRecordsForUser($user, ?array $filters = null)
+    {
+        $baseQuery = $this->listedLines($user, $filters);
 
         $wastageNos = $baseQuery->selectRaw('wastage_no, MAX(id) as max_id')
             ->groupBy('wastage_no')
@@ -905,6 +916,7 @@ class WastageService
                     'storeBranch' => $firstRecord->storeBranch,
                     'encoder' => $firstRecord->encoder,
                     'encoded_date' => $firstRecord->created_at,
+                    'wastage_date' => $firstRecord->wastageDay(),
                     'status_label' => $firstRecord->status_label,
                 ];
             }
@@ -1014,42 +1026,19 @@ class WastageService
     }
 
     /**
-     * Prepare data for export
+     * Every line of the records the Wastage Record list shows under the same filters, newest record
+     * first. A search that matches one item still brings the whole record, as the list does.
+     *
+     * @return Collection<int, Wastage>
      */
-    public function prepareExportData($user, ?array $filters = null): array
+    public function prepareExportData($user, ?array $filters = null): Collection
     {
-        $query = Wastage::query()
-            ->with(['storeBranch', 'sapMasterfile', 'posMasterfile', 'encoder', 'approver1', 'approver2']);
-
-        // Filter by user's assigned stores
-        $assignedStoreIds = \App\Models\UserAssignedStoreBranch::where('user_id', $user->id)
-            ->pluck('store_branch_id')
-            ->toArray();
-
-        if (!empty($assignedStoreIds)) {
-            $query->whereIn('store_branch_id', $assignedStoreIds);
-        }
-
-        // Apply filters
-        if ($filters) {
-            // "All Statuses" is no filter (it exported nothing until 2026-12-21).
-            if (!empty($filters['status']) && $filters['status'] !== 'all') {
-                $query->where('wastage_status', $filters['status']);
-            }
-
-            if (!empty($filters['store_branch_id'])) {
-                $query->where('store_branch_id', $filters['store_branch_id']);
-            }
-
-            if (!empty($filters['date_range'])) {
-                [$startDate, $endDate] = explode(',', $filters['date_range']);
-                $query->whereBetween('created_at', [
-                    Carbon::parse($startDate)->startOfDay(),
-                    Carbon::parse($endDate)->endOfDay()
-                ]);
-            }
-        }
-
-        return $query->latest()->get();
+        return Wastage::whereIn('store_branch_id', $this->assignedStoreIds($user))
+            ->whereIn('wastage_no', $this->listedLines($user, $filters)->select('wastage_no'))
+            ->with(['storeBranch', 'sapMasterfile', 'posMasterfile', 'encoder', 'approver1', 'approver2', 'canceller'])
+            // The list's order, each record's lines kept together.
+            ->orderByRaw('MAX(id) OVER (PARTITION BY wastage_no) DESC')
+            ->orderBy('id')
+            ->get();
     }
 }

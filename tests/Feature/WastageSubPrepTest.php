@@ -506,3 +506,54 @@ it('marks no Sub-Prep on wastage filed for the item itself', function () {
     expect($row['wastage_qty'])->toBe(0.04)
         ->and($row['wastage_sub_preps'])->toBe([]);
 });
+
+it('counts a wastage under its Wastage Date, not the day it was encoded', function () {
+    $f = subPrepFixture();
+    $happened = now('Asia/Manila')->startOfMonth()->subMonthNoOverflow()->addDays(9);
+    $lastMonth = ['date_from' => $happened->copy()->startOfMonth()->toDateString(), 'date_to' => $happened->copy()->endOfMonth()->toDateString()];
+    $thisMonth = ['date_from' => now('Asia/Manila')->startOfMonth()->toDateString(), 'date_to' => now('Asia/Manila')->endOfMonth()->toDateString()];
+
+    // Encoded and approved today for a day of last month: 40 Gm of cocoa itself, 2 Mocha Lattes (20 Gm) whose
+    // lines are frozen at approval, and 5 ml of a mix (10 Gm) approved before lines were frozen.
+    $file = fn (string $no, array $item, float $qty, WastageStatus $status) => Wastage::create($item + [
+        'store_branch_id' => $f['store']->id, 'wastage_no' => $no, 'wastage_date' => $happened->toDateString(), 'wastage_qty' => $qty,
+        'approverlvl1_qty' => $qty, 'approverlvl2_qty' => $qty, 'cost' => 1, 'reason' => 'Spoilage', 'wastage_status' => $status->value, 'created_by' => $f['user']->id,
+    ]);
+    $file('WS-LATE-1', ['sap_masterfile_id' => $f['sap']['RM-COCOA|Gm']], 40, WastageStatus::APPROVED_LVL2);
+    $file('WS-LATE-2', ['pos_masterfile_id' => $f['drink']->id], 2, WastageStatus::APPROVED_LVL1);
+    app(WastageService::class)->finalizeWastageApproval(
+        Wastage::where('wastage_no', 'WS-LATE-2')->with(['sapMasterfile', 'posMasterfile'])->get(), $f['store']->id, $f['user']->id, 'level2');
+    $file('WS-LATE-3', ['pos_masterfile_id' => $f['subPrep']->id], 5, WastageStatus::APPROVED_LVL2);
+    $file('WS-LATE-4', ['sap_masterfile_id' => $f['sap']['RM-COCOA|Gm']], 7, WastageStatus::PENDING);
+    // Lines frozen before 2026-12-21 carry the encoding date; the report must not go by it.
+    DB::table('bom_consumptions')->update(['business_date' => now('Asia/Manila')->toDateString()]);
+
+    $cocoa = SAPMasterfile::where('ItemCode', 'RM-COCOA')->get();
+    $figure = fn (array $period) => collect(app(InventoryMovementService::class)->movementData($cocoa, $period + ['branch_id' => $f['store']->id]))->first()['wastage_qty'] ?? 0.0;
+    $popup = fn (array $period) => app(\App\Http\Services\InventoryMovementDetailService::class)->details($cocoa, $f['store']->id, $period, 'wastage', 1, null);
+    $listed = function (array $period) use ($f) {
+        $query = SAPMasterfile::query();
+        (new ReflectionMethod(\App\Http\Controllers\InventoryMovementReportController::class, 'applyMovementFilter'))
+            ->invoke(app(\App\Http\Controllers\InventoryMovementReportController::class), $query, $period + ['branch_id' => $f['store']->id]);
+
+        return $query->distinct()->orderBy('ItemCode')->pluck('ItemCode')->all();
+    };
+
+    // 40 + 20 + 10 = 70 Gm = 0.07 Bag, all of it last month's.
+    expect($figure($lastMonth))->toBe(0.07)
+        ->and($figure($thisMonth))->toBe(0.0)
+        ->and($popup($lastMonth)['total'])->toBe(0.07)
+        ->and(collect($popup($lastMonth)['rows'])->pluck('date')->unique()->all())->toBe([$happened->format('M j, Y')])
+        ->and($popup($thisMonth)['rows'])->toBe([])
+        ->and($listed($lastMonth))->toBe(['RM-COCOA', 'RM-SUGAR'])
+        ->and($listed($thisMonth))->toBe([]);
+
+    // The record still waiting for approval holds last month's count, whose report it belongs to.
+    $held = fn (array $period) => collect(app(\App\Http\Services\MonthEndCountReadinessService::class)
+        ->blockers([$f['store']->id], $period['date_from'], $period['date_to'])[$f['store']->id] ?? [])->pluck('count', 'key')->get('wastage_level1');
+    expect($held($lastMonth))->toBe(1)->and($held($thisMonth))->toBeNull();
+
+    // With no Wastage Date (records from before it was asked for), the encoding day still counts.
+    Wastage::query()->update(['wastage_date' => null]);
+    expect($figure($thisMonth))->toBe(0.07)->and($figure($lastMonth))->toBe(0.0);
+});

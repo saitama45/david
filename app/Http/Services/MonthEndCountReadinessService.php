@@ -291,14 +291,14 @@ class MonthEndCountReadinessService
                 'interco.index', ['status' => IntercoReceivingService::FOR_CONFIRMATION]);
         }
 
-        // Wastage is dated by created_at, as the report's Wastage is.
+        // Wastage counts under its Wastage Date, as the report's Wastage does.
         $wastageLevels = [
             'pending' => ['wastage_level1', 'awaiting level 1 approval', 'wastage-approval-lvl1.index'],
             'approved_lvl1' => ['wastage_level2', 'awaiting level 2 approval', 'wastage-approval-lvl2.index'],
         ];
         $wastages = DB::table('wastages')
             ->whereIn('store_branch_id', $branchIds)
-            ->whereBetween('created_at', [$from.' 00:00:00', $through.' 23:59:59'])
+            ->whereBetween(InventoryMovementService::wastageDate('wastages'), [$from, $through])
             ->whereIn('wastage_status', array_keys($wastageLevels))
             ->select('store_branch_id', 'wastage_status', DB::raw('COUNT(DISTINCT wastage_no) as total'))
             ->groupBy('store_branch_id', 'wastage_status')

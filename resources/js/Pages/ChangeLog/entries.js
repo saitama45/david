@@ -18,6 +18,64 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'Wastage Record',
+        type: 'improved',
+        title: 'Export to Excel on Wastage Record now downloads the list',
+        summary:
+            'The Export to Excel button on Wastage Record opened an empty page and never gave a file. Now it downloads the records shown on the list, one row for each item.',
+        steps: [
+            'Open Wastage Record and choose a status, or type in the search box.',
+            'Click Export to Excel. The file holds the records of the list, on all its pages.',
+        ],
+        rules: [
+            'Only a user with the permission "export wastage record" sees the button.',
+            'Cost per Unit and Total Cost are in the file only for a user with the permission "view cost wastage record", the same permission that shows costs on the page. For everyone else the two columns are left out.',
+            'The file has only the stores assigned to the user.',
+            'The search and the status follow the list. If the search finds one item of a record, the whole record is in the file.',
+            'Each row shows the Wastage Date, when the record was encoded and by whom, and who approved or cancelled it and when.',
+            'The quantity is in the unit that was wasted, as on the record. Example: 2 PACK(100) of cookies.',
+        ],
+        affects: 'Users who may export wastage records.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Wastage Report',
+        type: 'improved',
+        title: 'Wastage Report, Wastage Record and Wastage Approval go by the Wastage Date',
+        summary:
+            'Before, these pages used and showed only the day a wastage was typed into the system, under the heading Date. A November wastage encoded in December was listed in December. Now they go by the Wastage Date the store entered, and the day it was encoded is shown under it.',
+        rules: [
+            'Wastage Report: From Wastage Date and To Wastage Date choose the records by the day the wastage happened. The Top Waste Items per Month tab groups by that day too.',
+            'Wastage Report export: the Date column is now two columns, Wastage Date and Date Encoded.',
+            'Wastage Report shows the unit that was wasted, as on the record. Example: 2 PACK(100) of cookies was shown as 2 PC. The quantities and the costs were right and did not change.',
+            'Wastage Report now opens for a period that has a line whose item is no longer on the SAP Masterlist. That line shows N/A as its item.',
+            'Wastage Record, Wastage Approval 1st Level and Wastage Approval 2nd Level show the Wastage Date in the list and when the record is opened, so the approver can see which day a record is for.',
+            'The bell still counts the records encoded this month that wait for approval, so a late record is not missed. The dates it lists are Wastage Dates.',
+            'The Wastage Record list showed the time of encoding 8 hours early. A record encoded at 9:45 AM now shows 9:45 AM, not 1:45 AM.',
+            'Old records with no Wastage Date still go by the day they were encoded.',
+        ],
+        affects: 'Everyone who reads the Wastage Report, stores that encode wastage, and wastage approvers.',
+    },
+    {
+        date: '2026-12-21',
+        module: 'Inventory Movement Report',
+        type: 'improved',
+        title: 'Wastage Qty follows the Wastage Date, not the day the record was encoded',
+        summary:
+            'Before, a wastage was counted in the month it was typed into the system. A wastage that happened in November but was encoded in December showed 0.0000 on the November report and was added to December. Now an approved wastage is counted on the Wastage Date the store entered.',
+        rules: [
+            'Example: 3 Pc of Pao de Quejo wasted on November 23 and 24, encoded on December 19 and approved on December 21, are now in the Wastage Qty of November 1 to 30.',
+            'Only wastage with its final approval is counted, as before. The dates of encoding and approval no longer matter.',
+            'When you click the Wastage Qty, the first column is now the Wastage Date of each record. It was Date Filed.',
+            'The Qty Variance / Cost Variance Report uses the same quantities, so it follows the Wastage Date too.',
+            'Month End Count: a wastage still waiting for approval now holds the count of the month of its Wastage Date.',
+            'Old records with no Wastage Date still count on the day they were encoded.',
+            'Reports of past months can change where wastage was encoded in a later month. Stock on hand does not change.',
+        ],
+        affects: 'Everyone who reads the Inventory Movement Report or the Qty Variance / Cost Variance Report, and stores that encode wastage late.',
+    },
+    {
+        date: '2026-12-21',
         module: 'Inventory Movement Report',
         type: 'removed',
         title: 'Wastage Qty shows the total only: the Finished Good and Sub-Prep lines under the figure are gone',

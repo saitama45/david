@@ -320,7 +320,7 @@ it('exports the popup to Excel with its lines as a date and numbers, each Ref No
     expect($cell('A1'))->toBe('Wastage Qty: RM-COCOA Powder - Cocoa')
         ->and($cell('A2'))->toBe('Main Store (TIMA)  |  Oct 1, 2026 to Oct 31, 2026')
         ->and($cell('A3'))->toBe('Total: 0.0500 Bag  |  Generated: 2026-10-10 10:00:00  |  By: QA Tester')
-        ->and(array_map(fn ($column) => $cell($column.'4'), range('A', 'F')))->toBe(['Date Filed', 'Ref No.', 'Details', 'Qty', 'UOM', 'In Bag']);
+        ->and(array_map(fn ($column) => $cell($column.'4'), range('A', 'F')))->toBe(['Wastage Date', 'Ref No.', 'Details', 'Qty', 'UOM', 'In Bag']);
 
     // The popup's lines in the popup's order; the Sub-Prep line still says so.
     expect(Date::excelToDateTimeObject($cell('A5'))->format('Y-m-d'))->toBe('2026-10-10')

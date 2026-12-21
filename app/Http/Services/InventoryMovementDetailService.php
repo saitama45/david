@@ -36,7 +36,7 @@ class InventoryMovementDetailService
         'received' => ['Received', 'Order Date'],
         'beg_bal' => ['Beg Bal Qty', 'MEC Date'],
         'sales' => ['Sales Qty', 'Sales Date'],
-        'wastage' => ['Wastage Qty', 'Date Filed'],
+        'wastage' => ['Wastage Qty', 'Wastage Date'],
         'supplies' => ['Supplies Used', 'MEC Date'],
         'interco_in' => ['Inbound Interco', 'Order Date'],
         'interco_out' => ['Outbound Interco', 'Order Date'],
@@ -191,6 +191,8 @@ class InventoryMovementDetailService
         $unit = fn (string $column) => "UPPER(LTRIM(RTRIM(COALESCE({$column}, ''))))";
         // "Sub-Prep" or "Finished Good", by the Category of the POS item a wastage line wasted.
         $posItemType = fn (string $column) => \App\Models\POSMasterfile::wastageTypeSql($column);
+        $wastageDate = InventoryMovementService::wastageDate('w');
+        $wastageDateSql = $wastageDate->getValue(DB::connection()->getQueryGrammar());
 
         $procurement = fn (string $branchColumn) => DB::table('store_order_items as soi')
             ->join('store_orders as so', 'soi.store_order_id', '=', 'so.id')
@@ -279,17 +281,17 @@ class InventoryMovementDetailService
                 ->where('w.store_branch_id', $branchId)
                 ->where('w.wastage_status', WastageStatus::APPROVED_LVL2->value)
                 ->where('sap.ItemCode', $itemCode)
-                ->whereBetween('w.created_at', [$from . ' 00:00:00', $to . ' 23:59:59'])
-                ->selectRaw("CONVERT(date, w.created_at) as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST(NULL AS nvarchar(255)) as d2, {$unit('sap.AltUOM')} as unit, COALESCE(w.approverlvl2_qty, 0) as qty")
+                ->whereBetween($wastageDate, [$from, $to])
+                ->selectRaw("{$wastageDateSql} as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST(NULL AS nvarchar(255)) as d2, {$unit('sap.AltUOM')} as unit, COALESCE(w.approverlvl2_qty, 0) as qty")
                 // A wasted POS item's raw materials, frozen at its approval.
                 ->unionAll(InventoryMovementService::frozenConsumption(\App\Support\BomConsumptions::WASTAGE)
                     ->join('wastages as w', 'bc.wastage_id', '=', 'w.id')
                     ->leftJoin('pos_masterfiles as wpm', 'bc.pos_masterfile_id', '=', 'wpm.id')
                     ->where('w.wastage_status', WastageStatus::APPROVED_LVL2->value)
                     ->where('bc.store_branch_id', $branchId)
-                    ->whereBetween('bc.business_date', [$from, $to])
+                    ->whereBetween($wastageDate, [$from, $to])
                     ->where('bc.item_code', $itemCode)
-                    ->selectRaw("CONVERT(date, w.created_at) as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST({$posItemType('wpm.Category')} + ' ' + COALESCE(bc.pos_code, '') + ' ' + COALESCE(bc.pos_description, '') AS nvarchar(255)) as d2, {$unit('bc.bom_uom')} as unit, bc.qty as qty"))
+                    ->selectRaw("{$wastageDateSql} as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST({$posItemType('wpm.Category')} + ' ' + COALESCE(bc.pos_code, '') + ' ' + COALESCE(bc.pos_description, '') AS nvarchar(255)) as d2, {$unit('bc.bom_uom')} as unit, bc.qty as qty"))
                 // One approved before lines were kept and not frozen yet: its BOM of today.
                 ->unionAll(DB::table('wastages as w')
                     ->join('pos_masterfiles as pm', 'w.pos_masterfile_id', '=', 'pm.id')
@@ -305,8 +307,8 @@ class InventoryMovementDetailService
                     ->where('w.wastage_status', WastageStatus::APPROVED_LVL2->value)
                     ->tap(InventoryMovementService::notFrozen('w'))
                     ->where('bom.ItemCode', $itemCode)
-                    ->whereBetween('w.created_at', [$from . ' 00:00:00', $to . ' 23:59:59'])
-                    ->selectRaw("CONVERT(date, w.created_at) as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST({$posItemType('pm.Category')} + ' ' + pm.POSCode + ' ' + COALESCE(pm.POSDescription, '') AS nvarchar(255)) as d2, {$unit('bom.BOMUOM')} as unit, COALESCE(w.approverlvl2_qty, 0) * COALESCE(bom.BOMQty, 0) as qty")),
+                    ->whereBetween($wastageDate, [$from, $to])
+                    ->selectRaw("{$wastageDateSql} as tx_date, w.wastage_no as ref_no, w.wastage_no as ref_id, w.reason as d1, CAST({$posItemType('pm.Category')} + ' ' + pm.POSCode + ' ' + COALESCE(pm.POSDescription, '') AS nvarchar(255)) as d2, {$unit('bom.BOMUOM')} as unit, COALESCE(w.approverlvl2_qty, 0) * COALESCE(bom.BOMQty, 0) as qty")),
 
             'beg_bal' => $this->count($this->schedule(Carbon::parse($from)->subMonth()), $itemCode, $branchId, $unit),
 
