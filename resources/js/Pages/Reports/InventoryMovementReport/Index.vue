@@ -324,7 +324,8 @@ const formatDate = (dateString) => {
 const formatNumber = formatReportNumber;
 
 // The part of a figure that is a Sub-Prep (a prep mix) broken down into this raw material:
-// the mix was counted, a drink's BOM used it, or it was wasted against its own code.
+// the mix was counted or a drink's BOM used it. Wastage Qty shows its total only: its popup names
+// what was wasted.
 const subPrepParts = (item, metric) => item.sub_prep_parts?.[metric] || [];
 const subPrepPartTitle = (item, part) =>
     `${formatNumber(part.quantity)} ${item.uom} of this figure is ${part.description || part.code} (${part.code}), broken down into this item through its BOM.`;
@@ -455,7 +456,7 @@ const subPrepPartTitle = (item, part) =>
         <p class="mb-3 text-sm text-gray-600">
             All totals use the SAP base unit shown in the UOM column. Procurement quantities in their original units appear below the totals (for example, 36 Gm sold of a 1,000 Gm Bag = 0.0360 Bag).
             Supplies Used applies to Operating / Cleaning Supplies items: the usage the month end count shows once sales, wastage and transfers are accounted for.
-            A Wastage Qty marked <span class="rounded bg-amber-100 px-1 py-0.5 text-[11px] font-semibold text-amber-800">Sub-Prep</span> or <span class="rounded bg-amber-100 px-1 py-0.5 text-[11px] font-semibold text-amber-800">Finished Good</span> includes a wasted Sub-Prep or finished good, charged to this raw material through its BOM.
+            Wastage Qty includes the raw materials of a wasted Sub-Prep or finished good, charged to this raw material through its BOM.
             Click any underlined figure to see the transactions behind it.
             <template v-if="canAdjust">Click a figure under Adjustment to enter an adjustment for the Variance and the reason for it.</template>
             The Inventory Class is set per Item Type in SAP Item Types. An item with no Item Type is listed under INVENTORIABLE.
@@ -698,20 +699,6 @@ const subPrepPartTitle = (item, part) =>
                             </td>
                             <td class="px-1.5 py-4 text-center font-medium text-orange-600 border-r border-gray-100 bg-orange-50/30">
                                 <button type="button" class="underline decoration-dotted underline-offset-2 hover:decoration-solid focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-sm" title="Show the transactions" @click="openDetails(item, 'wastage')">{{ formatNumber(item.wastage_qty) }}</button>
-                                <!-- The part that is a wasted Sub-Prep or finished good, charged to this raw material through its BOM -->
-                                <div
-                                    v-for="subPrep in item.wastage_sub_preps || []"
-                                    :key="subPrep.code"
-                                    class="mt-1 text-[10px] font-normal text-amber-800"
-                                    :title="`${formatNumber(subPrep.wasted_qty)} ${subPrep.uom} of ${subPrep.code} ${subPrep.description || ''} was wasted. Its BOM charges ${formatNumber(subPrep.quantity)} ${item.uom} of that to this item.`"
-                                >
-                                    <span class="rounded bg-amber-100 px-1 py-0.5 font-semibold">{{ subPrep.type || 'Sub-Prep' }}</span>
-                                    {{ formatNumber(subPrep.quantity) }} from {{ subPrep.description || subPrep.code }}
-                                </div>
-                                <div v-for="part in subPrepParts(item, 'wastage')" :key="`wastage-${part.code}`" class="mt-1 text-[10px] font-normal text-amber-800" :title="subPrepPartTitle(item, part)">
-                                    <span class="rounded bg-amber-100 px-1 py-0.5 font-semibold">Sub-Prep</span>
-                                    {{ formatNumber(part.quantity) }} from {{ part.description || part.code }}
-                                </div>
                             </td>
                             <td class="px-1.5 py-4 text-center border-r border-gray-100" :class="item.supplies_type ? 'font-medium text-amber-700 bg-amber-50/30' : 'text-gray-400'">
                                 <button v-if="item.supplies_counted" type="button" class="underline decoration-dotted underline-offset-2 hover:decoration-solid focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 rounded-sm" title="Show how it was worked out" @click="openDetails(item, 'supplies')">{{ formatNumber(item.supplies_qty) }}</button>
@@ -781,8 +768,8 @@ const subPrepPartTitle = (item, part) =>
                     <p class="mt-2 text-xs opacity-80">* Pending Interco Transactions are interco transfers approved for the period that are not in stock yet: + coming into this store (at the quantity it received, or the quantity sent until it records one), - going out of it (at the quantity sent). They are shown to explain a Variance and are not part of Theoretical SOH, Variance or Final Variance.</p>
                     <p class="mt-2 text-xs opacity-80">* Adjustment is entered for the store and the month of the To Date, with a reason. Enter it with a minus sign to bring a positive Variance down. It explains the Variance on this report only and does not change the stock on hand.</p>
                     <p class="mt-1 text-xs opacity-80">* Sales Qty is calculated based on BOM (Bill of Materials) linked to POS transactions.</p>
-                    <p class="mt-1 text-xs opacity-80">* Wastage Qty includes the raw materials of a wasted Sub-Prep or finished good: the BOM Qty of the item for every unit wasted. The line marked Sub-Prep or Finished Good under the figure shows that part and where it came from.</p>
-                    <p class="mt-1 text-xs opacity-80">* A Sub-Prep (a prep mix such as a Matcha Prep Mix) is never listed on its own. Its month end counts, the sales of products whose BOM uses it and its wastage are broken down into the raw materials on its BOM, converted through the Sub-Prep's units (for example 430 Gm = 1 Batch). A count of a Sub-Prep is added only to the raw materials counted in the same count. The line marked Sub-Prep under Beg Bal, Sales, Wastage or Actual MEC shows that part and which mix it came from.</p>
+                    <p class="mt-1 text-xs opacity-80">* Wastage Qty includes the raw materials of a wasted Sub-Prep or finished good: the BOM Qty of the item for every unit wasted. Click the figure to see which one each line came from.</p>
+                    <p class="mt-1 text-xs opacity-80">* A Sub-Prep (a prep mix such as a Matcha Prep Mix) is never listed on its own. Its month end counts, the sales of products whose BOM uses it and its wastage are broken down into the raw materials on its BOM, converted through the Sub-Prep's units (for example 430 Gm = 1 Batch). A count of a Sub-Prep is added only to the raw materials counted in the same count. The line marked Sub-Prep under Beg Bal, Sales or Actual MEC shows that part and which mix it came from.</p>
                 </div>
             </div>
         </div>

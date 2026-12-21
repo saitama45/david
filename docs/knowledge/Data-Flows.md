@@ -459,8 +459,9 @@ a sale reads it** (`StoreTransactionReceiptProcessor`): 5 ml wasted x 100 Gm BOM
   `(bom.ItemCode, bom.BOMUOM)`, and `InventoryMovementReportController::applyMovementFilter()` lists
   a raw material whose only movement is one. Each row also carries `wastage_sub_preps` (code,
   description, uom, wasted_qty, quantity in the display unit) - the part of `wastage_qty` that is a
-  Sub-Prep - which the page shows as a "Sub-Prep" line under the figure, the Excel export as a
-  shaded cell with a note, and the PDF as a small line. The Qty / Cost Variance report and the MEC template's
+  Sub-Prep - which the Excel export shows as a shaded cell with a note. **The page and the PDF show only
+  the total** (the lines under Wastage Qty were removed 2026-12-21 at the business's request; the popup
+  names each wasted product, so do not add them back). The Qty / Cost Variance report and the MEC template's
   Current SOH follow, since they read the same service. The Wastage Report and both wastage exports
   show the line by its POS code, name and UOM (`leftJoin pos_masterfiles`, grouped by both ids).
 
@@ -495,7 +496,7 @@ is wasted as itself too, through the same line and the same code as a Sub-Prep. 
   inside a mix).
 - **Words.** `POSMasterfile::wastageType()` / `wastageTypeOf()` / `wastageTypeSql()` give "Sub-Prep"
   or "Finished Good" to the search heading, the cart badge, `lineItem()['pos_item_type']`, the
-  report's `wastage_sub_preps[].type` (page badge, Excel note, PDF line) and the popup's line. The
+  report's `wastage_sub_preps[].type` (Excel note) and the popup's line. The
   payload key stays `wastage_sub_preps`.
 
 Everything else is the Sub-Prep section above: approval, negative stock, Scrap, freezing, reports.

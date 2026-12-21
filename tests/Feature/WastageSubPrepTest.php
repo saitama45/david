@@ -478,6 +478,15 @@ it('notes the Sub-Prep on the wastage cell of the Excel export', function () {
     expect($sheet->getCell('B6')->getValue())->toBe('RM-COCOA')
         ->and((float) $sheet->getCell('K6')->getValue())->toBe(0.01)
         ->and($sheet->getComment('K6')->getText()->getPlainText())->toBe('Sub-Prep SP-0001 Chocolate Mix: 5.0000 ml wasted = 0.0100 Bag of this item');
+
+    // The PDF prints the total alone, as the page does: what was wasted is in the figure's popup.
+    $pdf = view('pdf.inventory-movement-report', [
+        // The report's controller adds the Item Type to each row.
+        'movementData' => array_map(fn ($row) => $row + ['item_type' => ''], $rows),
+        'filters' => $filters + ['inventory_class' => 'INVENTORIABLE'], 'branch' => $f['store'],
+        'supplier' => null, 'date_generated' => '2026-10-05 10:00:00', 'generated_by' => 'QA Tester',
+    ])->render();
+    expect($pdf)->toContain('RM-COCOA')->toContain('0.0100')->not->toContain('SP-0001');
 });
 
 it('marks no Sub-Prep on wastage filed for the item itself', function () {

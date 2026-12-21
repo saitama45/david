@@ -18,6 +18,25 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'Inventory Movement Report',
+        type: 'removed',
+        title: 'Wastage Qty shows the total only: the Finished Good and Sub-Prep lines under the figure are gone',
+        summary:
+            'Before, the Wastage Qty of a raw material listed under the figure every wasted Finished Good and Sub-Prep that used it, which made the rows long and hard to read. Now the column shows only the total quantity wasted. The same details are still there when you click the figure.',
+        steps: [
+            'Open Inventory Movement Report and find the item.',
+            'Click its Wastage Qty. The list of transactions shows each wastage with its date and quantity, and names the Finished Good or Sub-Prep it came from with the reason.',
+        ],
+        rules: [
+            'The quantities did not change. Wastage Qty still includes the raw materials used by a wasted Finished Good or Sub-Prep.',
+            'The PDF of the report also shows the total only.',
+            'In the Excel export the cell shows the total as before. A shaded Wastage Qty still has a note naming the Finished Good or Sub-Prep, because a figure cannot be clicked open there.',
+            'The Sub-Prep lines under Beg Bal Qty, Sales Qty and Actual MEC are still shown.',
+        ],
+        affects: 'Everyone who reads the Inventory Movement Report.',
+    },
+    {
+        date: '2026-12-21',
         module: 'Wastage Approval 1st Level and 2nd Level',
         type: 'new',
         title: 'Cost and Total Cost columns when approving a wastage, with the Total Cost of the whole record',

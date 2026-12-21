@@ -230,7 +230,7 @@ class InventoryMovementReportExport implements FromCollection, ShouldAutoSize, W
                 $sheet->getRowDimension(5)->setRowHeight(20);
 
                 // A wastage figure that includes a wasted Sub-Prep or finished good is shaded and
-                // carries a note saying which one, as the page marks it.
+                // carries a note saying which one: a sheet has no popup to click open, as the page does.
                 foreach (collect($this->movementData)->values() as $index => $item) {
                     $subPreps = ((array) $item)['wastage_sub_preps'] ?? [];
 

@@ -79,13 +79,7 @@
                     <td class="text-right font-bold" style="background-color: #f0f7ff;">{{ \App\Support\ReportNumber::format($item['received_qty']) }}</td>
                     <td class="text-right font-bold" style="background-color: #f0fff4;">{{ \App\Support\ReportNumber::format($item['beg_bal_qty']) }}</td>
                     <td class="text-right">{{ \App\Support\ReportNumber::format($item['sales_qty']) }}</td>
-                    <td class="text-right">
-                        {{ \App\Support\ReportNumber::format($item['wastage_qty']) }}
-                        {{-- The part that is a wasted Sub-Prep or finished good, charged to this raw material through its BOM --}}
-                        @foreach($item['wastage_sub_preps'] ?? [] as $subPrep)
-                            <div style="font-size: 80%; font-weight: normal; color: #92400e;">{{ $subPrep['type'] ?? 'Sub-Prep' }} {{ $subPrep['code'] }}: {{ \App\Support\ReportNumber::format($subPrep['quantity']) }}</div>
-                        @endforeach
-                    </td>
+                    <td class="text-right">{{ \App\Support\ReportNumber::format($item['wastage_qty']) }}</td>
                     <td class="text-right">{{ $item['supplies_counted'] ? \App\Support\ReportNumber::format($item['supplies_qty']) : '-' }}</td>
                     <td class="text-right">{{ \App\Support\ReportNumber::format($item['interco_in_qty']) }}</td>
                     <td class="text-right">{{ \App\Support\ReportNumber::format($item['interco_out_qty']) }}</td>
