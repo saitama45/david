@@ -1,20 +1,22 @@
 #!/bin/bash
 
+# Azure starts php-fpm only when this script ENDS, while nginx already answers visitors: every
+# second spent in the foreground here is a "502 Bad Gateway" for them (4 minutes on 2026-12-21).
+# Keep the foreground to instant steps. Anything that boots artisan or walks a folder on /home
+# (a network share) belongs in the background block of step 5.
+
 # 1. Map the Nginx root to /public
 cp /home/site/wwwroot/default.conf /etc/nginx/sites-available/default
 service nginx reload
 
-# 2. Fix permissions (Fast)
+# 2. Folders the first request needs
 mkdir -p /home/site/wwwroot/storage/framework/cache
 mkdir -p /home/site/wwwroot/storage/framework/sessions
 mkdir -p /home/site/wwwroot/storage/framework/views
-chmod -R 775 /home/site/wwwroot/storage /home/site/wwwroot/bootstrap/cache
 
-# Ensure the public storage symlink exists (for uploaded files like entity logos).
-# Guarded so it is harmless if the link already exists.
-if [ ! -e /home/site/wwwroot/public/storage ]; then
-  php /home/site/wwwroot/artisan storage:link 2>/dev/null || true
-fi
+# Drop what the previous release cached (config, routes, services, compiled views), so the first
+# request already reads the new code. What `optimize:clear` deletes, without booting Laravel.
+rm -f /home/site/wwwroot/bootstrap/cache/*.php /home/site/wwwroot/storage/framework/views/*.php
 
 # 3. Increase PHP-FPM worker limits correctly (Fixes the 502/504 error)
 sed -i 's/^pm.max_children = .*/pm.max_children = 50/g' /usr/local/etc/php-fpm.d/www.conf
@@ -38,33 +40,38 @@ echo "PHP upload limits: $(php -r 'echo "file ", ini_get("upload_max_filesize"),
 # POS workers start only after this boot's migrations/configuration checks succeed.
 pos_ready_file=/home/site/wwwroot/storage/framework/pos-runtime-ready
 rm -f "$pos_ready_file"
-pos_was_paused=0
-if php /home/site/wwwroot/artisan sales:posting-control status 2>/dev/null | grep -q '^Sales posting paused'; then
-  pos_was_paused=1
-fi
 
-# 4. Clear the cache IMMEDIATELY (Fixes the 500 error)
-# We do this before the background tasks to ensure the very first request is clean.
-if command -v composer >/dev/null 2>&1; then
-  composer dump-autoload -o
-else
-  echo "Composer not found at runtime; using deployed vendor/autoload.php."
-fi
-php /home/site/wwwroot/artisan optimize:clear
-php /home/site/wwwroot/artisan config:clear
-php /home/site/wwwroot/artisan cache:clear
-if [ "$pos_was_paused" = "1" ]; then
-  php /home/site/wwwroot/artisan sales:posting-control pause
-fi
-php /home/site/wwwroot/artisan queue:restart
-
-# 5. Run remaining tasks in background
+# 5. Everything slow, in the background while php-fpm serves. Migrations come first, so new code
+# waits for its columns as briefly as possible. The autoloader is not rebuilt here: the build
+# ships it optimized.
 (
   echo "🩹 Reconciling migration log (prevents 'object already exists' on imported schemas)..."
   php /home/site/wwwroot/artisan migrations:reconcile
 
   echo "⏳ Running migrations..."
-  php /home/site/wwwroot/artisan migrate --force || exit 1
+  php /home/site/wwwroot/artisan migrate --force
+  migrated=$?
+
+  # A sales posting pause lives in the application cache, so it is put back after the clear.
+  pos_was_paused=0
+  if php /home/site/wwwroot/artisan sales:posting-control status 2>/dev/null | grep -q '^Sales posting paused'; then
+    pos_was_paused=1
+  fi
+  php /home/site/wwwroot/artisan cache:clear
+  if [ "$pos_was_paused" = "1" ]; then
+    php /home/site/wwwroot/artisan sales:posting-control pause
+  fi
+  php /home/site/wwwroot/artisan queue:restart
+
+  # Ensure the public storage symlink exists (for uploaded files like entity logos).
+  # Guarded so it is harmless if the link already exists.
+  if [ ! -e /home/site/wwwroot/public/storage ]; then
+    php /home/site/wwwroot/artisan storage:link 2>/dev/null || true
+  fi
+  chmod -R 775 /home/site/wwwroot/storage /home/site/wwwroot/bootstrap/cache
+
+  # A failed migration stops here: no config cache and no POS workers, as before.
+  [ "$migrated" = "0" ] || exit 1
 
   echo "🔑 Syncing roles & permissions (idempotent)..."
   php /home/site/wwwroot/artisan db:seed --class=RolesAndPermissionSeeder --force

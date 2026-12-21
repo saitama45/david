@@ -583,6 +583,9 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   Detail: [Database.md](docs/knowledge/Database.md#eloquent-gotchas).
 - **Never chain `->with()` onto `selectRaw` + `groupBy`** — Eloquent silently returns null relations.
 - **Date-only columns need `'date:Y-m-d'` casts**, or UTC serialization shows the previous day.
+- **`startup.sh`'s foreground must stay instant**: php-fpm starts only when the script ends, and until then every
+  visitor gets `502 Bad Gateway`. Put anything that runs artisan, composer or a recursive command in its background
+  block. Detail: [Integrations.md](docs/knowledge/Integrations.md#deployment-platform).
 - **Upload limits live in three files that must agree** (`App\Support\UploadLimits`): nginx `client_max_body_size`
   in `default.conf` (100 MB; unset it is 1 MB and nginx answers a bare `413 Request Entity Too Large` page) and
   PHP's `post_max_size` / `upload_max_filesize` / `max_file_uploads`, written by `startup.sh` at boot (the image's

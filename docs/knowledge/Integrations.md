@@ -95,6 +95,14 @@ tunes php-fpm worker limits, ensures the `storage:link` symlink, runs migrations
 seeder, and starts the imports worker and reconciler. [default.conf](../../default.conf) and
 [web.config](../../web.config) hold the server configs.
 
+**Nothing slow may run in the foreground of `startup.sh`.** Azure starts php-fpm only when the script ends, but
+nginx answers from the first second and Azure sends visitors to the new container at once, so the whole
+foreground is a bare nginx `502 Bad Gateway` (log: `connect() failed (111: Connection refused)`), static files
+still 200. On 2026-12-21 that took about 4 minutes: composer, five artisan calls and a recursive chmod on the `/home`
+network share. They now run in the background block, migrations first; the foreground only deletes the cached
+config and views. Guard: `tests/Unit/StartupScriptTest.php`. The restart comes some minutes **after** the new
+files are served, so a deploy is finished only once `/login` has gone through the restart and answers 200 again.
+
 **Upload limits are set by the repo in three places that must agree** (`App\Support\UploadLimits`, kept in
 step by `tests/Unit/Support/UploadLimitsTest.php`):
 
