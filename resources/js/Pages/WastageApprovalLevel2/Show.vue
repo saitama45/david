@@ -7,6 +7,7 @@ import { useForm } from "@inertiajs/vue3";
 import { ref, watch, computed } from 'vue';
 import { Edit, Save, X, Trash2, Paperclip, Loader2, AlertCircle, AlertTriangle, ImageIcon } from "lucide-vue-next";
 import { useAuth } from "@/composables/useAuth";
+import { useWastageApprovalCost } from "@/composables/useWastageApprovalCost";
 import NegativeStockConfirmDialog from "@/components/wastage/NegativeStockConfirmDialog.vue";
 
 const confirm = useConfirm();
@@ -211,6 +212,8 @@ const cancelWastage = (id) => {
 
 // Quantity editing functionality
 const itemsDetail = ref([]);
+const canViewCost = computed(() => props.permissions.can_view_cost);
+const { lineCost, totalCost, formatCurrency } = useWastageApprovalCost(itemsDetail, "approverlvl2_qty");
 
 // Initialize and watch for changes in props.wastage
 watch(() => props.wastage, (newWastage) => {
@@ -594,7 +597,7 @@ const handleImageClick = (image) => {
             <TableHeader>
             </TableHeader>
 
-            <div class="border rounded-lg overflow-hidden">
+            <div class="border rounded-lg overflow-x-auto">
                 <table class="w-full text-sm text-left">
                     <thead class="text-xs text-gray-700 uppercase bg-gray-50 border-b border-gray-200">
                         <tr>
@@ -605,6 +608,8 @@ const handleImageClick = (image) => {
                             <th scope="col" class="px-4 py-3 font-semibold text-center"> Wastage Qty </th>
                             <th scope="col" class="px-4 py-3 font-semibold text-center"> Lvl1 Appr </th>
                             <th scope="col" class="px-4 py-3 font-semibold text-center"> Lvl2 Appr </th>
+                            <th v-if="canViewCost" scope="col" class="px-4 py-3 font-semibold text-right">Cost</th>
+                            <th v-if="canViewCost" scope="col" class="px-4 py-3 font-semibold text-right">Total Cost</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -674,8 +679,16 @@ const handleImageClick = (image) => {
                                 </div>
                                 <div v-else class="text-center font-bold">{{ item.approverlvl2_qty }}</div>
                             </td>
+                            <td v-if="canViewCost" class="px-4 py-4 text-right text-gray-600 whitespace-nowrap">{{ formatCurrency(item.cost) }}</td>
+                            <td v-if="canViewCost" class="px-4 py-4 text-right font-bold text-gray-900 whitespace-nowrap">{{ formatCurrency(lineCost(item.id)) }}</td>
                         </tr>
                     </tbody>
+                    <tfoot v-if="canViewCost" class="bg-gray-50 font-bold border-t border-gray-200">
+                        <tr>
+                            <td colspan="8" class="px-4 py-3 text-right">Total Cost:</td>
+                            <td class="px-4 py-3 text-right text-green-600 text-base whitespace-nowrap">{{ formatCurrency(totalCost) }}</td>
+                        </tr>
+                    </tfoot>
                 </table>
             </div>
 
@@ -705,6 +718,8 @@ const handleImageClick = (image) => {
                     <LabelXS>Wastage: {{ item.wastage_qty }}</LabelXS>
                     <LabelXS>Lvl1 Approved: {{ item.approverlvl1_qty }}</LabelXS>
                     <LabelXS>Lvl2 Approved: {{ itemsDetail.find((data) => data.id === item.id)?.approverlvl2_qty ?? 0 }}</LabelXS>
+                    <LabelXS v-if="canViewCost">Cost: {{ formatCurrency(item.cost) }}</LabelXS>
+                    <LabelXS v-if="canViewCost">Total Cost: {{ formatCurrency(lineCost(item.id)) }}</LabelXS>
 
                     <div class="mt-3 flex flex-wrap gap-2">
                         <template v-if="getItemImages(item).length > 0" v-for="image in getItemImages(item)" :key="image.id">

@@ -18,6 +18,22 @@ export const changeLog = [
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',
+        module: 'Wastage Approval 1st Level and 2nd Level',
+        type: 'new',
+        title: 'Cost and Total Cost columns when approving a wastage, with the Total Cost of the whole record',
+        summary:
+            'Before, a wastage opened from Wastage Approval 1st Level or Wastage Approval 2nd Level showed only quantities, so the approver had to go back to the list to see how much it was worth. Wastage Record Details now shows the Cost and Total Cost of every item, and the Total Cost of the whole record at the bottom of the table.',
+        rules: [
+            'Cost is the cost of one unit of the item, as saved on the wastage record.',
+            'Total Cost is the Cost times the approved quantity of that level: Approved Qty at the 1st Level, Lvl2 Appr at the 2nd Level. Example: 95 Gm at ₱0.89 is ₱84.55.',
+            'When the approver changes the approved quantity, the Total Cost of the item and of the record change with it.',
+            'The Total Cost on the approval list still uses the quantity the store filed, so the two differ once an approver has changed a quantity.',
+            'The columns are shown only to users with the "view total cost in wastage approval level 1" permission for the 1st Level and "view total cost in wastage approval level 2" for the 2nd Level. These are the same permissions that show Total Cost on the approval lists.',
+        ],
+        affects: 'Users who approve wastage at Level 1 or Level 2.',
+    },
+    {
+        date: '2026-12-21',
         module: 'General',
         type: 'improved',
         title: 'Switch entity refreshes the page: a settings or configuration page shows the saved setup of the entity you switched to',

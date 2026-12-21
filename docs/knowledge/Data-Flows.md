@@ -337,6 +337,11 @@ action is the final step and nobody reviews it.
   already passed Level 1. `show_level1` / `show_level2` in both configs are true while that level is
   required **or something waits there**; the sidebar links, their badges and the guidance panel follow
   them, so an approval page disappears only once it is empty.
+- **Amounts on the wastage approval pages** (since 2026-12-21). Both `Show` pages list Cost and Total Cost
+  under `view total cost in wastage approval level 1` / `2`, the permission of the lists' Total Cost;
+  without it the controller sends `cost` as null. Total Cost is cost x **that level's approved quantity**
+  (`useWastageApprovalCost()`), as the wastage approved email counts it, while the lists and the Wastage
+  Record page use `wastage_qty`. `wastages.cost` keeps two decimals, so a per-Gm cost is rounded.
 - **Not recorded:** `Setting` and `MonthEndCountSetting` are not audited, so who changed a level is not
   kept. Auditing `Setting` would copy the notification mailbox password into `audits`.
 - A database that has not run the two migrations yet still reads: a missing `approval_levels` is 2 and a

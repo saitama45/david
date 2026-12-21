@@ -178,6 +178,9 @@ class WastageApprovalLevel2Controller extends Controller
             ->with(['sapMasterfile', 'posMasterfile'])
             ->get();
 
+        // The same permission that shows Total Cost on the list. Without it no cost is sent at all.
+        $canViewCost = $user->can('view total cost in wastage approval level 2');
+
         // Structure the data to match what Vue component expects
         $wastageData = [
             'id' => $wastage->id,
@@ -197,7 +200,7 @@ class WastageApprovalLevel2Controller extends Controller
             'approved_level2_date' => $wastage->approved_level2_date,
             'cancelled_date' => $wastage->cancelled_date,
             'image_urls' => json_decode($wastage->image_url, true) ?? [],
-            'items' => $relatedWastageRecords->map(function ($record) {
+            'items' => $relatedWastageRecords->map(function ($record) use ($canViewCost) {
                 return [
                     'id' => $record->id,
                     'sap_masterfile_id' => $record->sap_masterfile_id,
@@ -205,7 +208,7 @@ class WastageApprovalLevel2Controller extends Controller
                     'wastage_qty' => $record->wastage_qty,
                     'approverlvl1_qty' => $record->approverlvl1_qty,
                     'approverlvl2_qty' => $record->approverlvl2_qty,
-                    'cost' => $record->cost,
+                    'cost' => $canViewCost ? $record->cost : null,
                     'reason' => $record->reason,
                     'image_url' => $record->image_url,
                     // The line's item: its SAP row, or - a Sub-Prep line - the POS item under the same keys.
@@ -227,6 +230,7 @@ class WastageApprovalLevel2Controller extends Controller
                 'can_approve' => $user->hasPermissionTo('approve wastage level 2'),
                 'can_edit' => $user->hasPermissionTo('edit wastage approval level 2'),
                 'can_delete' => $user->hasPermissionTo('delete wastage approval level 2'),
+                'can_view_cost' => $canViewCost,
             ],
             'approval_error' => session('approval_error'),
             'approval_stock_errors' => session('approval_stock_errors', []),
