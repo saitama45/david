@@ -36,6 +36,9 @@ class MonthEndCountItem extends Model
         'level2_approved_at',
         'status',
         'created_by',
+        'added_after_posting_at',
+        'added_after_posting_by',
+        'added_after_posting_reason',
     ];
 
     protected $casts = [
@@ -44,6 +47,7 @@ class MonthEndCountItem extends Model
         'total_qty' => 'decimal:4',
         'level1_approved_at' => 'datetime',
         'level2_approved_at' => 'datetime',
+        'added_after_posting_at' => 'datetime',
     ];
 
     // The decimal columns, all four decimals wide.
@@ -90,5 +94,11 @@ class MonthEndCountItem extends Model
     public function level2Approver()
     {
         return $this->belongsTo(User::class, 'level2_approved_by');
+    }
+
+    /** Who added this line after the count was posted (Add Missed Items); null for a line the store counted. */
+    public function addedBy()
+    {
+        return $this->belongsTo(User::class, 'added_after_posting_by');
     }
 }

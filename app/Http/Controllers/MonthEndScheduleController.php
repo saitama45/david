@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Services\MonthEndCountMissedItemsService;
 use App\Http\Services\MonthEndCountSettingsService;
 use App\Models\MonthEndCountIncidentReport;
 use App\Models\MonthEndCountReopen;
@@ -317,7 +318,21 @@ class MonthEndScheduleController extends Controller
 
         $now = Carbon::now('Asia/Manila');
 
-        $paginatedStores->getCollection()->transform(function ($store) use ($progress, $reopens, $incidentReports, $now) {
+        // Add Missed Items: the stores whose posted count the user may still add items to, and
+        // how many items each count already took that way.
+        $missedItemsOpen = $request->user()?->can('add missed month end count items')
+            ? app(MonthEndCountMissedItemsService::class)->openBranchIds($schedule, $storeIdsOnPage)
+            : [];
+        $missedItemsAdded = DB::table('month_end_count_items')
+            ->where('month_end_schedule_id', $schedule->id)
+            ->whereIn('branch_id', $storeIdsOnPage)
+            ->whereNotNull('added_after_posting_at')
+            ->where('status', '!=', 'rejected')
+            ->selectRaw('branch_id, COUNT(*) AS added')
+            ->groupBy('branch_id')
+            ->pluck('added', 'branch_id');
+
+        $paginatedStores->getCollection()->transform(function ($store) use ($progress, $reopens, $incidentReports, $now, $missedItemsOpen, $missedItemsAdded, $schedule) {
             $status = $progress->get($store->id);
             $store->status = $status ? str_replace('_', ' ', Str::title($status->status)) : 'Not Started';
 
@@ -335,6 +350,12 @@ class MonthEndScheduleController extends Controller
             $store->reopen_active = $reopenUntil ? $reopenUntil->gte($now) : false;
 
             $report = $incidentReports->get($store->id);
+            $store->can_add_missed_items = in_array((int) $store->id, $missedItemsOpen, true);
+            $store->missed_items_url = $store->can_add_missed_items
+                ? route('month-end-count.missed-items.show', ['schedule' => $schedule->id, 'branch' => $store->id])
+                : null;
+            $store->missed_items_added = (int) ($missedItemsAdded[$store->id] ?? 0);
+
             $store->incident_report = $report ? [
                 'number' => $report->number,
                 'filed' => $report->isFiled(),

@@ -689,7 +689,7 @@ class MonthEndCountController extends Controller
         }
 
         // Ensure the schedule is pending and items are in 'uploaded' status for this branch
-        $countItems = MonthEndCountItem::with(['sapMasterfile', 'uploader:id,first_name,last_name'])
+        $countItems = MonthEndCountItem::with(['sapMasterfile', 'uploader:id,first_name,last_name', 'addedBy:id,first_name,last_name'])
             ->where('month_end_schedule_id', $schedule->id)
             ->where('branch_id', $branch->id)
             ->orderBy('item_name')
@@ -718,6 +718,12 @@ class MonthEndCountController extends Controller
                 && $countItems->every(fn ($item) => $item->status === 'uploaded'),
             // 0: submitting posts the count to stock, with no approval after it.
             'approvalLevels' => $this->settingsService->approvalLevels((int) $branch->entity_id),
+            // Before the store submits: the count template items it left blank, to check first.
+            'uncountedTemplateItems' => $countItems->contains(fn ($item) => $item->status === 'uploaded')
+                ? app(\App\Http\Services\MonthEndCountMissedItemsService::class)->missingLines($schedule, $branch)
+                    ->map(fn ($template) => $template->only(['item_code', 'item_name', 'uom']))
+                    ->values()
+                : [],
         ]);
     }
 

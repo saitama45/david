@@ -537,6 +537,13 @@ SQL Server as the target. Rationale and trade-offs: [Decisions.md](docs/knowledg
   the store replaces its own `uploaded` count with Re-upload Count (upload with `replace=1`); a sheet or
   count with nothing counted (every Bulk / Loose Qty 0) is refused at upload and at submit.
   Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#month-end-count-approval-and-rejection).
+- **A posted Month End Count takes forgotten items only through Add Missed Items** (since 2026-12-22,
+  `MonthEndCountMissedItemsService`, Store Progress, permission `add missed month end count items`, meant for
+  Accounting). Add only: an ItemCode already counted is never changed. Only the store's latest posted count,
+  no date cutoff. The line is a normal `level2_approved` row with `added_after_posting_*`, and its stock is posted
+  on the count's own posting day (`postedOn()`), never today, Sub-Preps included. A blank sheet line is simply
+  not in the count (its stock is untouched); Review lists such template lines before Submit.
+  Detail: [Data-Flows.md](docs/knowledge/Data-Flows.md#add-missed-items-after-posting).
 - **A store still pending after the MEC Scheduled Date owes an Incident Report, and the gate outlives
   the pendings.** `MonthEndCountIncidentReportService::problem()` refuses the template and the upload
   until the report is filed, even once every pending is finished; a new way to take or upload a count

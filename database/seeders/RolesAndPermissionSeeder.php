@@ -163,6 +163,7 @@ class RolesAndPermissionSeeder extends Seeder
             "manage month end count settings",
             "manage success rate tickets",
             "reopen month end count",
+            "add missed month end count items",
             "perform month end count",
             "receive interco requests",
             "receive orders",

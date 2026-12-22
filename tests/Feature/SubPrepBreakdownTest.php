@@ -411,3 +411,62 @@ it('moves the stock an earlier Level 2 approval left on a mix, once, and only wi
         ->and(DB::table('product_inventory_stock_managers')->where('remarks', 'like', '%SUBPREP_REF::%')->pluck('transaction_date')
             ->map(fn ($date) => substr((string) $date, 0, 10))->unique()->all())->toBe(['2026-10-01']);
 });
+
+/** October counted and posted at Level 2: the given lines, as subPrepMixCount() writes them. */
+function subPrepMixPostedCount(array $f, array $lines): void
+{
+    foreach ($lines as [$sapKey, $uom, $qty]) {
+        subPrepMixCount($f, $f['october'], $sapKey, $uom, $qty);
+    }
+    \App\Models\MonthEndCountItem::where('month_end_schedule_id', $f['october']->id)->update(['status' => 'level1_approved', 'level2_approved_at' => null]);
+
+    Permission::findOrCreate('approve month end count level 2');
+    app(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
+    $f['user']->givePermissionTo('approve month end count level 2');
+    test()->actingAs($f['user']);
+    app(\App\Http\Controllers\MECApproval2Controller::class)->approveLevel2($f['october']->id, $f['store']->id);
+    expect(session('errors')?->all() ?? [])->toBe([]);
+}
+
+function subPrepMixAddMissed(array $f, string $itemCode, string $uom, float $qty): void
+{
+    $template = \App\Models\MonthEndCountTemplate::create(['item_code' => $itemCode, 'item_name' => $itemCode, 'uom' => $uom, 'config' => '0', 'is_active' => true, 'created_by' => $f['user']->id]);
+
+    app(\App\Http\Services\MonthEndCountMissedItemsService::class)
+        ->add($f['october'], $f['store'], [['template_id' => $template->id, 'bulk_qty' => $qty]], 'Forgotten', $f['user']);
+}
+
+it('gives a raw material added to a posted count its share of the mix counted with it', function () {
+    $f = subPrepMixFixture();
+    subPrepMixStock($f, 'RM-MATCHA|Gm|Gm', 'add', 500);
+    subPrepMixStock($f, 'RM-SUGAR|Gm|Gm', 'add', 2000);
+
+    // Posted with the mix and the powder; the sugar was forgotten and keeps its book.
+    subPrepMixPostedCount($f, [['SP-0001|Gm|Gm', 'Batch', 1.0286], ['RM-MATCHA|Gm|Gm', 'Gm', 100]]);
+    expect(subPrepMixBalance($f, 'RM-SUGAR|Gm|Gm'))->toBe(2000.0);
+
+    subPrepMixAddMissed($f, 'RM-SUGAR', 'Gm', 1500);
+
+    // As if counted with the rest: 1,500 Gm loose plus 1.0286 x 400 Gm inside the mix.
+    expect(subPrepMixBalance($f, 'RM-SUGAR|Gm|Gm'))->toBe(1911.44)
+        ->and(subPrepMixBalance($f, 'RM-MATCHA|Gm|Gm'))->toBe(130.858)
+        ->and(subPrepMixBalance($f, 'SP-0001|Gm|Gm'))->toBe(0.0);
+});
+
+it('puts a mix added to a posted count onto the raw materials counted, and its own row to 0', function () {
+    $f = subPrepMixFixture();
+    subPrepMixStock($f, 'RM-MATCHA|Gm|Gm', 'add', 500);
+    subPrepMixStock($f, 'RM-SUGAR|Gm|Gm', 'add', 2000);
+    subPrepMixStock($f, 'SP-0001|Gm|Gm', 'add', 430);
+
+    // Posted with the powder only; the mix was forgotten.
+    subPrepMixPostedCount($f, [['RM-MATCHA|Gm|Gm', 'Gm', 100]]);
+    expect(subPrepMixBalance($f, 'RM-MATCHA|Gm|Gm'))->toBe(100.0);
+
+    subPrepMixAddMissed($f, 'SP-0001', 'Batch', 1.0286);
+
+    expect(subPrepMixBalance($f, 'RM-MATCHA|Gm|Gm'))->toBe(130.858)
+        // Not counted: its book still holds what went into the mix.
+        ->and(subPrepMixBalance($f, 'RM-SUGAR|Gm|Gm'))->toBe(2000.0)
+        ->and(subPrepMixBalance($f, 'SP-0001|Gm|Gm'))->toBe(0.0);
+});

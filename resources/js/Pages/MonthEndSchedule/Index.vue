@@ -1,5 +1,5 @@
 <script setup>
-import { useForm, Head, router } from '@inertiajs/vue3';
+import { useForm, Head, router, Link } from '@inertiajs/vue3';
 import { useConfirm } from "primevue/useconfirm";
 import { useToast } from "primevue/usetoast";
 import { CalendarCheck2, Trash2, Pencil, Save, X, Plus, Loader2, Search, CalendarDays, SlidersHorizontal } from 'lucide-vue-next';
@@ -655,8 +655,16 @@ const getStatusColor = (status) => {
                                 <span v-else-if="item.incident_report" class="text-xs text-red-700 block">
                                     Incident Report not filed yet
                                 </span>
+                                <span v-if="item.missed_items_added" class="text-xs text-gray-600 block" data-testid="missed-items-added">
+                                    {{ item.missed_items_added }} missed {{ item.missed_items_added === 1 ? 'item' : 'items' }} added after posting
+                                </span>
                             </span>
                         </label>
+                        <Link v-if="item.missed_items_url" :href="item.missed_items_url"
+                              class="text-xs font-medium text-indigo-700 hover:text-indigo-900 underline whitespace-nowrap shrink-0"
+                              data-testid="add-missed-items-link">
+                            Add Missed Items
+                        </Link>
                         <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full shrink-0"
                                 :style="{ backgroundColor: getStatusColor(item.status) + '20', color: getStatusColor(item.status) }">
                             {{ item.status }}

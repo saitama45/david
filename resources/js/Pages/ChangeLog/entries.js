@@ -15,6 +15,53 @@
 //   affects  who will notice the change
 
 export const changeLog = [
+    // ---------------------------------------------------------------- December 22, 2026
+    {
+        date: '2026-12-22',
+        module: 'Month End Count Schedules',
+        type: 'new',
+        title: 'Add Missed Items: Accounting adds an item the store forgot to a count that is already posted',
+        summary:
+            'Before, an item the store left blank on its count sheet could not be added once the count was submitted and posted. This happens at once where the month end count needs no approval. Now a user with the Add Missed Items permission, Accounting, can add the forgotten items to that posted count. Each one is posted to the store\'s stock as if it had been counted with the rest.',
+        steps: [
+            'Open Month End Count Schedules and click the Progress of the month to open Store Progress.',
+            'Click Add Missed Items beside the store. It shows only on a store whose count is posted.',
+            'The page lists the items on the count template that the count left out. Enter the Bulk Qty or Loose Qty counted for each forgotten item.',
+            'Give the reason the items were left out of the count, then click Add and Post and confirm.',
+            'The items are added to the count, and the page lists them under Added after posting with who added them, when and why.',
+        ],
+        rules: [
+            'Only items the count left out can be added. An item the store already counted cannot be changed here, in any unit.',
+            'Only the items on the count template are listed.',
+            'Only a posted count can take missed items. Before that, the store uses Re-upload Count before submitting, or an approver returns the count to the store.',
+            'There is no deadline for now. Once a later count of the same store is posted, missed items can no longer be added to the older count.',
+            'Each item is posted to the stock as of the day the count was posted, the same way as the rest of the count, so the sales since that day still count. For example, an item with 10 on the books that day, counted 7 and sold 2 since, ends at 5.',
+            'A reason is required. Once added, an item cannot be changed or taken back.',
+            'A prep mix and its raw materials work as in a full count: a raw material added later gets its share of the mix counted, and a mix added later goes into the raw materials counted.',
+            'The added items show in the count, in the Inventory Movement Report and in the Qty / Cost Variance report like any counted item. On the store\'s count review they are marked Added after posting.',
+            'Only users given the Add Missed Items permission (add missed month end count items) in Roles can do this. It is given to admin only at first.',
+        ],
+        affects: 'Accounting and office users who manage the month end count, and stores whose count had a forgotten item.',
+    },
+    {
+        date: '2026-12-22',
+        module: 'Month End Count',
+        type: 'improved',
+        title: 'Month End Count review warns about the count template items left blank before Submit Count',
+        summary:
+            'Before, a line left blank on the count sheet was quietly left out of the count, and the store only found out after it was posted. Now the review of an uploaded count lists the items on the count template that have no count, and the Submit Count confirmation says how many were left blank.',
+        steps: [
+            'Upload the count sheet. The review opens.',
+            'If items were left blank, a notice shows how many. Click Show the items to see them.',
+            'If an item was forgotten, use Re-upload Count with the completed sheet before submitting.',
+        ],
+        rules: [
+            'A line left blank is not part of the count, and its stock stays as the system has it.',
+            'An item entered as 0 is counted as none on hand, so it is not listed as blank.',
+            'Submitting is still allowed with blank items. After the count is posted, only Accounting can add a forgotten item, with Add Missed Items.',
+        ],
+        affects: 'Store users who take the month end count.',
+    },
     // ---------------------------------------------------------------- December 21, 2026
     {
         date: '2026-12-21',

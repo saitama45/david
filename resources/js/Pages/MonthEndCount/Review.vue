@@ -15,6 +15,8 @@ const props = defineProps({
     canReupload: { type: Boolean, default: false },
     // Approvals the entity requires for a count. 0: submitting posts it to stock, with no approval.
     approvalLevels: { type: Number, default: 2 },
+    // Before submitting: the count template items this count left blank (they keep their system stock).
+    uncountedTemplateItems: { type: Array, default: () => [] },
 });
 
 const postsOnSubmit = computed(() => props.approvalLevels === 0);
@@ -117,11 +119,16 @@ const saveItemEdit = (item) => {
     });
 };
 
+const uncountedCount = computed(() => props.uncountedTemplateItems.length);
+
 const submitForApproval = () => {
+    const blank = uncountedCount.value
+        ? `${uncountedCount.value} ${uncountedCount.value === 1 ? 'item' : 'items'} on the count template ${uncountedCount.value === 1 ? 'was' : 'were'} left blank and will not be counted (see the list above the table). `
+        : '';
     confirm.require({
-        message: postsOnSubmit.value
-            ? 'Month end count needs no approval here. Submitting posts this count at once: the stock of the store is set to what was counted and the dates of the period close. It can no longer be changed. Submit it?'
-            : 'Are you sure you want to submit this count for Level 1 approval? You will no longer be able to edit it.',
+        message: blank + (postsOnSubmit.value
+            ? 'Month end count needs no approval here. Submitting posts this count at once: the stock of the store is set to what was counted and the dates of the period close. It can no longer be changed, and only the office can add a forgotten item after it. Submit it?'
+            : 'Are you sure you want to submit this count for Level 1 approval? You will no longer be able to edit it.'),
         header: postsOnSubmit.value ? 'Submit and Post Count' : 'Confirm Submission',
         icon: 'pi pi-exclamation-triangle',
         rejectClass: 'p-button-danger',
@@ -231,6 +238,25 @@ const submitReupload = () => {
                 Every Bulk Qty and Loose Qty is 0, so it cannot be submitted.
                 <template v-if="canReupload">Use Re-upload Count to replace it with the filled-in count sheet.</template>
             </p>
+        </div>
+
+        <div v-if="hasPendingItems && uncountedCount" class="mb-4 p-4 border border-amber-300 bg-amber-50 rounded-md text-amber-900" data-testid="mec-uncounted-items">
+            <p class="font-semibold">
+                {{ uncountedCount }} {{ uncountedCount === 1 ? 'item' : 'items' }} on the count template {{ uncountedCount === 1 ? 'has' : 'have' }} no count.
+            </p>
+            <p class="text-sm mt-1">
+                A line left blank is not part of the count, and its stock stays as the system has it. If an item was forgotten,
+                <template v-if="canReupload">use Re-upload Count with the completed sheet</template><template v-else>add it to the sheet and upload it again</template>
+                before submitting.
+            </p>
+            <details class="mt-2 text-sm">
+                <summary class="cursor-pointer font-medium">Show the items</summary>
+                <ul class="mt-2 max-h-48 overflow-y-auto list-disc pl-5">
+                    <li v-for="item in uncountedTemplateItems" :key="`${item.item_code}-${item.uom}`">
+                        {{ item.item_code }} - {{ item.item_name }} ({{ item.uom }})
+                    </li>
+                </ul>
+            </details>
         </div>
 
         <Dialog v-model:visible="showReuploadDialog" modal header="Re-upload Month End Count" :style="{ width: '32rem' }">
@@ -385,7 +411,12 @@ const submitReupload = () => {
                                 </div>
                             </TD>
                             <TD>{{ calculateTotalQty(item) }}</TD>
-                            <TD>{{ item.uploader ? `${item.uploader.first_name} ${item.uploader.last_name}` : 'N/A' }}</TD>
+                            <TD>
+                                {{ item.uploader ? `${item.uploader.first_name} ${item.uploader.last_name}` : 'N/A' }}
+                                <span v-if="item.added_after_posting_at" class="block text-xs text-indigo-700" :title="item.added_after_posting_reason">
+                                    Added after posting<template v-if="item.added_by"> by {{ item.added_by.first_name }} {{ item.added_by.last_name }}</template>
+                                </span>
+                            </TD>
                         </tr>
                     </TableBody>
                 </Table>

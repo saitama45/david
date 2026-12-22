@@ -123,6 +123,9 @@ class CheckSidebarMenuActive
         'dts-delivery-schedules.index'       => 'administration.schedules.dts-delivery',
         'dsp-delivery-schedules.index'       => 'administration.schedules.dsp-delivery',
         'month-end-schedules.index'          => 'administration.schedules.month-end',
+        // Opened from Month End Schedules' Store Progress, not from the store's Month End Count.
+        'month-end-count.missed-items.show'  => 'administration.schedules.month-end',
+        'month-end-count.missed-items.store' => 'administration.schedules.month-end',
         'orders-cutoff.index'                => 'administration.schedules.orders-cutoff',
         'manage-knowledge-base.index'        => 'administration.knowledge-base',
         'wastage-settings.index'             => 'administration.wastage-settings',

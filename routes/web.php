@@ -27,6 +27,7 @@ use App\Http\Controllers\MonthEndCountTemplateController;
 use App\Http\Controllers\MECApproval2Controller;
 use App\Http\Controllers\MonthEndCountController;
 use App\Http\Controllers\MonthEndCountIncidentReportController;
+use App\Http\Controllers\MonthEndCountMissedItemsController;
 use App\Http\Controllers\MonthEndScheduleController;
 use App\Http\Controllers\DaysInventoryOutstanding;
 use App\Http\Controllers\DaysPayableOutStanding;
@@ -693,6 +694,16 @@ Route::middleware('auth')
                 Route::middleware('permission:perform month end count')->get('/review/{schedule}/{branch}', 'review')->name('review');
                 Route::middleware('permission:perform month end count')->post('/submit-for-approval/{schedule}/{branch}', 'submitForApproval')->name('submit-for-approval');
                 Route::middleware('permission:edit month end count items')->put('/review/{monthEndCountItem}', 'updateReviewItem')->name('update-review-item');
+            });
+
+        // Add Missed Items: the office adds the items a store left blank to its posted count.
+        Route::controller(MonthEndCountMissedItemsController::class)
+            ->prefix('month-end-count/missed-items')
+            ->name('month-end-count.missed-items.')
+            ->middleware('permission:add missed month end count items')
+            ->group(function () {
+                Route::get('/{schedule}/{branch}', 'show')->name('show');
+                Route::post('/{schedule}/{branch}', 'store')->name('store');
             });
 
         // Month End Count Incident Reports: filed by the store, read by the store and the office.

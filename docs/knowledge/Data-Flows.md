@@ -974,6 +974,36 @@ too); the throw rolls back the transaction, so a refused re-upload leaves the ol
 single 0 line is a valid count. `submitForApproval()` refuses a count whose rows are all 0, which
 catches counts saved before the rule.
 
+**A blank line is not part of the count, and the review says so** (added 2026-12-22). The import skips
+a line with no Bulk Qty and no Loose Qty, so the item keeps its book balance; it is never zeroed. While
+the count is `uploaded`, Review gets `uncountedTemplateItems` (active template lines whose ItemCode the
+count lacks, `MonthEndCountMissedItemsService::missingLines()`) and lists them in a notice and in the
+Submit confirmation. Submitting is still allowed.
+
+### Add Missed Items (after posting)
+
+Once a count is posted nothing reopens it (no rejection after `level2_approved`), and with 0 approval
+levels (TC) the store's own submit posts it. Rachelle's rules (2026-12-22): **only Accounting** adds a
+forgotten item, **no date cutoff** for now, and (the user's choice) **add only**. Month End Count
+Schedules > Store Progress shows **Add Missed Items** beside a store whose count can take them
+(`openBranchIds()`), for the `add missed month end count items` permission (admin only by migration;
+Accounting is ticked in Roles). It opens `/month-end-count/missed-items/{schedule}/{branch}`
+(`MonthEndCountMissedItemsController`, mapped to the schedules menu in `CheckSidebarMenuActive`).
+
+`MonthEndCountMissedItemsService` holds every rule:
+- `problem()`: the store's non-rejected rows must all be `level2_approved`, and no later count of the
+  store may be posted (the older count is history then; this is not a date cutoff).
+- Lines are the active template lines with no ItemCode in the count; an ItemCode already counted, in
+  any unit, is refused. Each line needs a Bulk or Loose Qty (0 is a count) and the batch a reason.
+- Each line is a normal row (`level2_approved`, `level2_approved_by` = the adder) plus
+  `added_after_posting_at/_by/_reason`, so reports and Beg Bal / Actual MEC read it like any count line.
+- Stock is posted **on the count's own posting day** (`postedOn()`: the latest `level2_approved_at` of
+  the store's own rows), against that day's book, with the usual `MEC_REF` remark: exactly what the
+  original posting would have written, so sales since then stay counted. Never post it as of today.
+- Sub-Preps follow `SubPrepCountStock` as one whole count would: a raw material added late gets its
+  share of every mix in the count (the mix rows are not touched again), and a mix added late adds its
+  contents to the raw materials the count already held and sets its own row to 0.
+
 ## Month End Count Incident Report
 
 Added 2026-10-08. A store that still has pendings (the readiness blockers above) **after the MEC
